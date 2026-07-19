@@ -142,9 +142,12 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
   };
 
   const handleGenerateImage = async () => {
+    if (anonId && kidId) {
+      logEvent(anonId, kidId, 'generate_image_clicked', { hasCredits, artStyle: artStyleInput || null });
+    }
     if (onBeforeGenerate) {
       const gateResult = onBeforeGenerate();
-      
+
       if (gateResult && typeof (gateResult as any).then === 'function') {
         const allowed = await (gateResult as unknown as Promise<boolean>);
         if (!allowed) return;
@@ -152,10 +155,10 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
         return;
       }
     }
-    
+
     setIsGenerating(true);
     setError(null);
-    
+
     try {
       track('AI Image Generation Started');
       
@@ -197,11 +200,17 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
       } else {
         setError(result.error || t('messages.imageGenerationFailed'));
         track('AI Image Generation Failed', { error: result.error ?? 'unknown-error' });
+        if (anonId && kidId) {
+          logEvent(anonId, kidId, 'image_generation_failed', { error: result.error ?? 'unknown-error', stage: 'result' });
+        }
       }
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : t('messages.imageGenerationFailed');
       setError(errorMessage);
       track('AI Image Generation Error', { error: errorMessage || 'unknown-error' });
+      if (anonId && kidId) {
+        logEvent(anonId, kidId, 'image_generation_failed', { error: errorMessage || 'unknown-error', stage: 'exception' });
+      }
     } finally {
       setIsGenerating(false);
     }

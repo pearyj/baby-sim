@@ -30,6 +30,7 @@ import { setGameStyle as setGPTGameStyle } from '../services/gptServiceUnified';
 import { initSession } from '../services/eventLogger';
 import { usePaymentStore } from '../stores/usePaymentStore';
 import GalleryCarousel from '../components/GalleryCarousel';
+import { SCENARIOS } from '../data/scenarios';
 
 interface WelcomeScreenProps {
   onStartLoading?: () => void;
@@ -118,7 +119,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
 
   // Persisted style key (must match gptServiceUnified)
   const GAME_STYLE_STORAGE_KEY = 'childSimGameStyle';
-  // On mount, load persisted style if present
+  // On mount, load persisted style if present, then apply any ?scenario= preset
   useEffect(() => {
     try {
       const raw = localStorage.getItem(GAME_STYLE_STORAGE_KEY);
@@ -128,7 +129,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
     } catch (_) {
       // ignore read failures
     }
-  }, []);
+
+    // Deep-link support: /?scenario=<id> prefills the textarea + selects the style.
+    // Landing pages under /scenarios/*.html link users straight into the game with
+    // a real user-tested prompt already filled in.
+    const scenarioId = new URLSearchParams(window.location.search).get('scenario');
+    if (scenarioId && SCENARIOS[scenarioId]) {
+      const s = SCENARIOS[scenarioId];
+      const useZh = i18n.language === 'zh' && s.promptZh;
+      setSpecialRequirements(useZh ? (s.promptZh as string) : s.promptEn);
+      setGameStyle(s.style);
+      try { track('Scenario Prefill', { id: scenarioId }); } catch (_) { /* ignore */ }
+    }
+  }, [i18n.language]);
   // Whenever selection changes, persist it immediately so refresh retains it pre-start
   useEffect(() => {
     try {

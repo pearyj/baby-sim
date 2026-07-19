@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Typography, CircularProgress, Alert } from '@mui/material';
+import { Box, Typography, CircularProgress } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { usePaymentStore } from '../../stores/usePaymentStore';
 import { PaywallUI } from './PaywallUI';
+import { logEvent } from '../../services/eventLogger';
 
 interface PaywallGateProps {
   children: React.ReactNode;
@@ -25,12 +26,13 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
 }) => {
   console.log('[PaywallGate] 组件被渲染, childName:', childName, 'requiresCredits:', requiresCredits);
   const { i18n } = useTranslation();
-  const { 
-    anonId, 
-    credits, 
-    isLoading, 
-    error, 
-    initializeAnonymousId, 
+  const {
+    anonId,
+    kidId,
+    credits,
+    isLoading,
+    error,
+    initializeAnonymousId,
     fetchCredits,
     consumeCredit,
     resetError,
@@ -68,19 +70,24 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     }
   }, [anonId, hasInitialized, fetchCredits]);
 
+  const openPaywall = (reason: 'no_email' | 'no_credits' | 'check') => {
+    setShowPaywall(true);
+    if (anonId && kidId) logEvent(anonId, kidId, 'paywall_shown', { reason, credits, hasEmail: !!email });
+  };
+
   // Allow generation if credits available, but don't deduct yet.
   const handleGenerateImage = () => {
     // Enforce paywall logic in development and production mode
     if (ENFORCE_PAYWALL) {
       // Require email first
       if (!email) {
-        setShowPaywall(true);
+        openPaywall('no_email');
         return false;
       }
 
       // If credits required and none available, show paywall
       if (requiresCredits && credits <= 0) {
-        setShowPaywall(true);
+        openPaywall('no_credits');
         return false;
       }
     }
@@ -95,7 +102,7 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     }
 
     // Credits 0 → open paywall to let user check / donate
-    setShowPaywall(true);
+    openPaywall('check');
     return false;
   };
 
@@ -140,16 +147,11 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     );
   }
 
-  // Error state
+  // Error state — silently swallow transient credits/API errors so the ending
+  // page never surfaces raw "Invalid JSON response" style messages. The paywall
+  // opens on click anyway (credits default to 0), and every fetch retries.
   if (error && !showPaywall) {
-    return (
-      <Box sx={{ py: 2 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-        {children}
-      </Box>
-    );
+    if (import.meta.env.DEV) console.warn('[PaywallGate] suppressed error:', error);
   }
 
   // Clone children and inject the handleGenerateImage function if it's the AIImageGenerator

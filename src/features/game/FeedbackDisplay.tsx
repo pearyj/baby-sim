@@ -16,6 +16,8 @@ import { TextDisplay } from '../../components/ui/TextDisplay';
 import { StreamingTextDisplay } from '../../components/ui/StreamingTextDisplay';
 import { AgeImagePrompt } from '../../components/AgeImagePrompt';
 import logger from '../../utils/logger';
+import { logEvent } from '../../services/eventLogger';
+import { usePaymentStore } from '../../stores/usePaymentStore';
 
 interface FeedbackDisplayProps {
   feedback: string;
@@ -109,6 +111,8 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
   const [isVisible, setIsVisible] = useState(false);
   const [showAgeImagePrompt, setShowAgeImagePrompt] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const continueButtonRef = useRef<HTMLButtonElement>(null);
+  const firstQuestionLoggedRef = useRef(false);
   
   // Animation effect when component mounts
   useEffect(() => {
@@ -116,21 +120,33 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
     return () => clearTimeout(timer);
   }, []);
   
-  // Auto scroll to this component only for initial feedback (not when transitioning from questions)
+  // Fire a one-time "first_question_shown" event so we can measure the bounce funnel
   useEffect(() => {
-    if (isVisible && containerRef.current && isFirstQuestion) {
-      // Only auto-scroll for the first question feedback, not for regular feedback
+    if (firstQuestionLoggedRef.current) return;
+    if (!isFirstQuestion || !feedback || isLoadingFirstQuestion || isStreaming) return;
+    const { anonId, kidId } = usePaymentStore.getState();
+    if (!anonId || !kidId) return;
+    firstQuestionLoggedRef.current = true;
+    logEvent(anonId, kidId, 'first_question_shown', { childName });
+  }, [isFirstQuestion, feedback, isLoadingFirstQuestion, isStreaming, childName]);
+
+  // Auto scroll for the first-question feedback: scroll the CTA button into view
+  // (not the top of the container). The intro text can be tall and pushes the
+  // "Start Raising X" button below the fold on first render — many users bounce
+  // without ever scrolling far enough to click it.
+  useEffect(() => {
+    if (isVisible && isFirstQuestion) {
       const timer = setTimeout(() => {
-        containerRef.current?.scrollIntoView({
+        const target = continueButtonRef.current ?? containerRef.current;
+        target?.scrollIntoView({
           behavior: 'smooth',
-          block: 'start',
+          block: 'end',
           inline: 'nearest'
         });
-      }, 150);
-      
+      }, 200);
       return () => clearTimeout(timer);
     }
-  }, [isVisible, isFirstQuestion]);
+  }, [isVisible, isFirstQuestion, isLoadingFirstQuestion, isStreaming]);
   
   // Scroll to top when streaming content begins
   useEffect(() => {
@@ -369,6 +385,7 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
                     </Box>
                   ) : (
                     <ContinueButton
+                      ref={continueButtonRef}
                       fullWidth
                       variant="contained"
                       className='continue-button'

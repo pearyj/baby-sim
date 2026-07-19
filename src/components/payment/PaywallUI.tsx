@@ -27,6 +27,7 @@ import { isMobileDevice } from '../../utils/deviceDetection';
 import { isApplePaySupported } from '../../utils/deviceDetection';
 import { isEmailWhitelisted } from '../../constants/emailWhitelist';
 import { track } from '@vercel/analytics';
+import { logEvent } from '../../services/eventLogger';
 
 interface PaywallUIProps {
   open: boolean;
@@ -69,7 +70,7 @@ const PAYWALL_VERSION = import.meta.env.VITE_PAYWALL_VERSION || 'test';
 
 export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, mode = 'image', onCreditsGained }) => {
   const { t, i18n } = useTranslation();
-  const { createCheckoutSession, isLoading, error, resetError, setEmail, fetchCredits } = usePaymentStore();
+  const { createCheckoutSession, isLoading, error, resetError, setEmail, fetchCredits, anonId, kidId } = usePaymentStore();
   const [donatedUnits, setDonatedUnits] = useState(i18n.language === 'zh' ? 1 : 1);
   const [email, setEmailState] = useState('');
   const [emailError, setEmailError] = useState('');
@@ -244,13 +245,21 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
   const handlePayment = async () => {
     if (!requireEmailVerification()) return;
     resetError();
-    
+
     const trimmedEmail = email.trim();
+    if (anonId && kidId) {
+      logEvent(anonId, kidId, 'checkout_attempted', {
+        currency,
+        donatedUnits,
+        hasEmail: !!trimmedEmail,
+      });
+    }
 
     // Ensure email is recorded in subscribers table before payment flow starts
     if (!hasSubscribed) {
       await subscribeEmail(trimmedEmail);
       setHasSubscribed(true);
+      if (anonId && kidId) logEvent(anonId, kidId, 'email_submitted', { source: 'paywall' });
     }
 
     try {
@@ -314,6 +323,11 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
       }
     } catch (err) {
       console.error('Payment error:', err);
+      if (anonId && kidId) {
+        logEvent(anonId, kidId, 'checkout_failed', {
+          error: err instanceof Error ? err.message : 'unknown-error',
+        });
+      }
     }
   };
 

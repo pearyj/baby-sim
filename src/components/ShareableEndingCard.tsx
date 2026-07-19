@@ -17,6 +17,7 @@ import ReactMarkdown from 'react-markdown';
 import { formatJourneyText } from '../utils/formatJourney';
 import { track } from '@vercel/analytics';
 import { AIImageGenerator } from './AIImageGenerator';
+import { EndingEmailCapture } from './EndingEmailCapture';
 // import { MultiAgeImageGenerator } from './MultiAgeImageGenerator';
 import { PaywallGate } from './payment/PaywallGate';
 import type { GameState } from '../types/game';
@@ -225,7 +226,20 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
     // Clean the ending summary for sharing (remove markdown)
     const cleanedSummary = cleanEndingSummaryForDisplay(endingSummaryText || '');
     const shareText = `${cleanedSummary}\n\n${t('share.text', { childName })}`;
-    const shareUrl = 'https://babysim.fun/?utm_source=share&utm_medium=ending_card';
+
+    // If we have a generated ending image, share a per-story rich-preview URL
+    // (api/share.ts returns HTML with OG:image = the child's generated image).
+    // Falls back to the plain homepage URL when no image is available.
+    let shareUrl = 'https://babysim.fun/?utm_source=share&utm_medium=ending_card';
+    const endingImageUrl = generatedImageResult?.imageUrl;
+    if (endingImageUrl && /^https:\/\/[^/]+\.supabase\.co\//.test(endingImageUrl)) {
+      const params = new URLSearchParams({
+        img: endingImageUrl,
+        name: childName || '',
+        lang: (typeof navigator !== 'undefined' && navigator.language?.slice(0, 2)) || 'en',
+      });
+      shareUrl = `https://babysim.fun/api/share?${params.toString()}`;
+    }
 
     if (navigator.share) {
       try {
@@ -506,6 +520,9 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
               />
             </PaywallGate>
           )}
+
+          {/* Free email capture — builds a retargeting list from free users */}
+          <EndingEmailCapture childName={childName} />
 
           <PromotionText className="show-in-export-only" sx={{ display: 'none' }}>
             {t('messages.sharePromotionText')}

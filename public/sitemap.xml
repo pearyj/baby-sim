@@ -257,4 +257,36 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://babysim.fun/guide/about.html"/>
   </url>
 
+  <!-- Scenario landing pages (seeded from real user prompts) -->
+  <url>
+    <loc>https://babysim.fun/scenarios/single-parent-twins.html</loc>
+    <lastmod>2026-07-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://babysim.fun/scenarios/teen-mom.html</loc>
+    <lastmod>2026-07-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://babysim.fun/scenarios/anime-character-kid.html</loc>
+    <lastmod>2026-07-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://babysim.fun/scenarios/palace-drama-heir.html</loc>
+    <lastmod>2026-07-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://babysim.fun/scenarios/western-fantasy-adopted-baby.html</loc>
+    <lastmod>2026-07-19</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+
 </urlset>
