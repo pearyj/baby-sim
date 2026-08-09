@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Button,
@@ -10,10 +10,10 @@ import {
   TextField,
 } from '@mui/material';
 import { styled } from '@mui/material/styles';
-import { Image, AutoAwesome } from '@mui/icons-material';
+import { Image, AutoAwesome, Lock } from '@mui/icons-material';
 import { useTranslation } from 'react-i18next';
 import { track } from '@vercel/analytics';
-import { generateEndingImage, type ImageGenerationOptions, type ImageGenerationResult } from '../services/imageGenerationService';
+import { generateEndingImage, prepareEndingImagePrompt, type ImageGenerationOptions, type ImageGenerationResult } from '../services/imageGenerationService';
 import type { GameState } from '../types/game';
 import { usePaymentStore } from '../stores/usePaymentStore';
 import { logEvent, updateSessionFlags } from '../services/eventLogger';
@@ -23,6 +23,10 @@ import { logEvent, updateSessionFlags } from '../services/eventLogger';
 const getMaxArtStyleLength = (language: string): number => {
   return language === 'zh' ? 30 : 60; // 30 for Chinese, 60 for English
 };
+
+// Floor for the "composing the portrait" step. Prompt assembly is usually
+// faster than this; the floor keeps the beat readable instead of flashing past.
+const PREPARE_MIN_MS = 1600;
 
 interface AIImageGeneratorProps {
   gameState: GameState;
@@ -76,6 +80,20 @@ const GenerateButton = styled(Button)(({ theme }) => ({
   },
 }));
 
+// Placeholder standing in for the not-yet-generated portrait. Deliberately an
+// abstract wash rather than a mock image — we never show art we haven't made.
+const LockedPreview = styled(Box)(({ theme }) => ({
+  height: 140,
+  marginBottom: theme.spacing(2),
+  borderRadius: theme.spacing(1.5),
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  background:
+    'linear-gradient(120deg, rgba(255, 138, 91, 0.22) 0%, rgba(139, 110, 99, 0.28) 45%, rgba(93, 64, 55, 0.22) 100%)',
+  border: '1px solid rgba(139, 69, 19, 0.18)',
+}));
+
 const GeneratedImageContainer = styled(Card)(({ theme }) => ({
   marginTop: theme.spacing(2),
   backgroundColor: 'rgba(255, 255, 255, 0.9)',
@@ -109,6 +127,10 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
   const [generatedImage, setGeneratedImage] = useState<ImageGenerationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [artStyleInput, setArtStyleInput] = useState<string>('');
+  // Portrait brief composed ahead of the paywall, reused after unlocking
+  const preparedPromptRef = useRef<string | null>(null);
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
 
   // Get current language from i18n
   const currentLanguage = i18n.language;
@@ -139,47 +161,76 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
     // Basic sanitization - remove potentially dangerous characters but keep spaces
     const sanitized = input.replace(/[<>{}]/g, '');
     setArtStyleInput(sanitized);
+    // The composed brief embeds the art style, so it is stale once this changes
+    preparedPromptRef.current = null;
+  };
+
+  const buildOptions = (): ImageGenerationOptions => {
+    // Final validation before sending
+    const sanitizedArtStyle = artStyleInput.trim().substring(0, getMaxArtStyleLength(currentLanguage));
+
+    return {
+      size: '1920x640',
+      quality: 'standard',
+      ...(sanitizedArtStyle !== '' ? { customArtStyle: sanitizedArtStyle } : {})
+    };
   };
 
   const handleGenerateImage = async () => {
     if (anonId && kidId) {
       logEvent(anonId, kidId, 'generate_image_clicked', { hasCredits, artStyle: artStyleInput || null });
     }
+
+    const options = buildOptions();
+
+    // Compose the portrait brief from the 18-year history *before* the gate.
+    // prepareEndingImagePrompt is local-only — it makes NO network calls, so a
+    // player who never pays never costs us an API call. It exists so the player
+    // watches an honest "composing" beat instead of an instant paywall.
+    if (!preparedPromptRef.current) {
+      setIsPreparing(true);
+      try {
+        const [prompt] = await Promise.all([
+          prepareEndingImagePrompt(gameState, endingSummary, options),
+          new Promise(resolve => setTimeout(resolve, PREPARE_MIN_MS)),
+        ]);
+        preparedPromptRef.current = prompt;
+      } catch (err) {
+        // Non-fatal: generateEndingImage recomposes the prompt itself.
+        if (import.meta.env.DEV) console.warn('Prompt pre-composition failed:', err);
+      } finally {
+        setIsPreparing(false);
+      }
+    }
+
     if (onBeforeGenerate) {
       const gateResult = onBeforeGenerate();
 
       if (gateResult && typeof (gateResult as any).then === 'function') {
         const allowed = await (gateResult as unknown as Promise<boolean>);
-        if (!allowed) return;
+        if (!allowed) {
+          setIsLocked(true);
+          return;
+        }
       } else if (!gateResult) {
+        setIsLocked(true);
         return;
       }
     }
 
+    setIsLocked(false);
     setIsGenerating(true);
     setError(null);
 
     try {
       track('AI Image Generation Started');
-      
-      // Final validation before sending
-      const sanitizedArtStyle = artStyleInput.trim().substring(0, getMaxArtStyleLength(currentLanguage));
-      
-      const options: ImageGenerationOptions = {
-        size: '1920x640',
-        quality: 'standard',
-        ...(sanitizedArtStyle !== '' ? { customArtStyle: sanitizedArtStyle } : {})
-      };
 
-      // Get outcome from history for current age as aiGeneratedText
-  
-      
       const result = await generateEndingImage(
         gameState,
         endingSummary,
         options
       );
-      
+
       console.log('🎨 AIImageGenerator result:', result);
       console.log('📸 AIImageGenerator has imageBase64?', !!result.imageBase64);
       console.log('🔗 AIImageGenerator has imageUrl?', !!result.imageUrl);
@@ -224,7 +275,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
 
   return (
     <Box className={className}>
-      {!generatedImage && !isGenerating && (
+      {!generatedImage && !isGenerating && !isPreparing && !isLocked && (
         <GenerateImageContainer>
           <Box sx={{ mb: 2 }}>
             <AutoAwesome sx={{ fontSize: 40, color: '#8D6E63', mb: 1 }} />
@@ -268,6 +319,58 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
               }
             </GenerateButton>
           )}
+        </GenerateImageContainer>
+      )}
+
+      {isPreparing && (
+        <GenerateImageContainer>
+          <Box sx={{ mb: 2 }}>
+            <CircularProgress size={40} sx={{ color: '#8D6E63', mb: 2 }} />
+            <Typography variant="h6" sx={{ color: '#5D4037', fontWeight: 600, mb: 1 }}>
+              {t('messages.composingPortrait', {
+                childName: gameState.child.name,
+                defaultValue: `Composing ${gameState.child.name}'s portrait…`,
+              })}
+            </Typography>
+            <Typography variant="body2" sx={{ color: '#8D6E63', fontSize: '0.9rem' }}>
+              {t('messages.composingPortraitHint', {
+                defaultValue: 'Reading back the eighteen years you just played.',
+              })}
+            </Typography>
+          </Box>
+        </GenerateImageContainer>
+      )}
+
+      {isLocked && !isGenerating && (
+        <GenerateImageContainer>
+          <LockedPreview>
+            <Lock sx={{ fontSize: 34, color: 'rgba(93, 64, 55, 0.75)' }} />
+          </LockedPreview>
+          <Typography variant="h6" sx={{ color: '#5D4037', fontWeight: 600, mb: 1 }}>
+            {t('messages.portraitReadyTitle', {
+              childName: gameState.child.name,
+              defaultValue: `${gameState.child.name}'s portrait is ready to render`,
+            })}
+          </Typography>
+          <Typography variant="body2" sx={{ color: '#8D6E63', fontSize: '0.9rem', mb: 2 }}>
+            {t('messages.portraitReadyHint', {
+              childName: gameState.child.name,
+              defaultValue: `Unlock to generate it and see how ${gameState.child.name} turned out.`,
+            })}
+          </Typography>
+          <GenerateButton onClick={handleGenerateImage} startIcon={<Image />} disabled={isGenerating}>
+            {t('messages.unlockAndReveal', { defaultValue: 'Unlock & reveal' })}
+          </GenerateButton>
+          <Box sx={{ mt: 1 }}>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setIsLocked(false)}
+              sx={{ textTransform: 'none', color: '#8D6E63', fontSize: '0.8rem' }}
+            >
+              {t('messages.changeArtStyle', { defaultValue: 'Change art style' })}
+            </Button>
+          </Box>
         </GenerateImageContainer>
       )}
 

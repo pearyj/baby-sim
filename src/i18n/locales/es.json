@@ -207,7 +207,13 @@
     "errorGeneratingSummary": "Error: No se pudo generar resumen.",
     "thankYouSupport": "¡Gracias por tu apoyo!",
     "creditsUsageShort": "Usa créditos para Gemini 3.0 Pro y generación de imágenes.",
-    "useCreditsHint": "Consejo: Puedes usar créditos para generar la imagen final de {{childName}}."
+    "useCreditsHint": "Consejo: Puedes usar créditos para generar la imagen final de {{childName}}.",
+    "composingPortrait": "Componiendo el retrato de {{childName}}…",
+    "composingPortraitHint": "Repasando los dieciocho años que acabas de jugar.",
+    "portraitReadyTitle": "El retrato de {{childName}} está listo para generarse",
+    "portraitReadyHint": "Desbloquéalo para generarlo y ver cómo creció {{childName}}.",
+    "unlockAndReveal": "Desbloquear y ver",
+    "changeArtStyle": "Cambiar el estilo"
   },
   "share": {
     "title": "¡He criado a {{childName}} hasta los 18 años en el Simulador de Bebés!",

@@ -207,7 +207,13 @@
     "errorGeneratingSummary": "エラー：要約を生成できませんでした。",
     "thankYouSupport": "ご支援ありがとうございます！",
     "creditsUsageShort": "クレジットは Gemini 3.0 Pro と画像生成に使用できます。",
-    "useCreditsHint": "ヒント：クレジットを使用して{{childName}}のエンディング画像を生成できます。"
+    "useCreditsHint": "ヒント：クレジットを使用して{{childName}}のエンディング画像を生成できます。",
+    "composingPortrait": "{{childName}}の肖像を構成しています…",
+    "composingPortraitHint": "あなたが歩んだ18年間を振り返っています。",
+    "portraitReadyTitle": "{{childName}}の肖像の準備が整いました",
+    "portraitReadyHint": "アンロックして生成し、{{childName}}がどう育ったか見てみましょう。",
+    "unlockAndReveal": "アンロックして見る",
+    "changeArtStyle": "アートスタイルを変更"
   },
   "share": {
     "title": "ベビーシミュレーターで{{childName}}を18歳まで育てました！",

@@ -218,7 +218,13 @@
     "blurredImageHint": "Unlock to view clear image",
     "imageBlurredHint": "Image generated, pay to view clear version",
     "creditsUsageShort": "Credits Usage",
-    "useCreditsHint": "Use credits to unlock features"
+    "useCreditsHint": "Use credits to unlock features",
+    "composingPortrait": "Composing {{childName}}'s portrait…",
+    "composingPortraitHint": "Reading back the eighteen years you just played.",
+    "portraitReadyTitle": "{{childName}}'s portrait is ready to render",
+    "portraitReadyHint": "Unlock to generate it and see how {{childName}} turned out.",
+    "unlockAndReveal": "Unlock & reveal",
+    "changeArtStyle": "Change art style"
   },
   "gentleReminder": {
     "title": "A gentle reminder",

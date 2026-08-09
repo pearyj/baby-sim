@@ -123,14 +123,36 @@ const makeSimpleAPIRequest = async (messages: Array<{role: 'system' | 'user' | '
  * Summarize outcome text using AI model for image generation
  * Returns 50 characters for Chinese/Japanese, 100 characters for other languages
  */
-const summarizeOutcome = async (outcome: string): Promise<string> => {
+const truncateOutcomeLocally = (outcome: string, targetLength: number): string => {
+  const cleaned = outcome.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= targetLength) {
+    return cleaned;
+  }
+
+  const truncated = cleaned.substring(0, targetLength - 3);
+  const lastSpace = truncated.lastIndexOf(' ');
+
+  if (lastSpace > targetLength * 0.7) {
+    return truncated.substring(0, lastSpace) + '...';
+  }
+
+  return truncated + '...';
+};
+
+const summarizeOutcome = async (outcome: string, offline = false): Promise<string> => {
   if (!outcome || outcome.trim().length === 0) {
     return '快乐成长的场景';
   }
-  
+
   const currentLanguage = getCurrentLanguage();
   const targetLength = (currentLanguage === 'zh' || currentLanguage === 'ja') ? 50 : 100;
-  
+
+  // Offline mode is used before the paywall — it must not touch the network,
+  // because an unpaid player must never cost us an API call.
+  if (offline) {
+    return truncateOutcomeLocally(outcome, targetLength);
+  }
+
   try {
     const messages = [
       {
@@ -161,21 +183,8 @@ const summarizeOutcome = async (outcome: string): Promise<string> => {
     return summary;
   } catch (error) {
     logger.error('❌ Error summarizing outcome with AI:', error);
-    
-    // Fallback to simple truncation
-    const cleaned = outcome.replace(/\s+/g, ' ').trim();
-    if (cleaned.length <= targetLength) {
-      return cleaned;
-    }
-    
-    const truncated = cleaned.substring(0, targetLength - 3);
-    const lastSpace = truncated.lastIndexOf(' ');
-    
-    if (lastSpace > targetLength * 0.7) {
-      return truncated.substring(0, lastSpace) + '...';
-    }
-    
-    return truncated + '...';
+
+    return truncateOutcomeLocally(outcome, targetLength);
   }
 };
 
@@ -183,9 +192,10 @@ const summarizeOutcome = async (outcome: string): Promise<string> => {
  * Generate image prompt based on game state and ending summary
  */
 const generateImagePrompt = async (
-  gameState: GameState, 
+  gameState: GameState,
   endingSummary: string,
-  options: ImageGenerationOptions = {}
+  options: ImageGenerationOptions = {},
+  offline = false
 ): Promise<string> => {
   const { customArtStyle } = options;
   
@@ -240,7 +250,7 @@ const generateImagePrompt = async (
     : rawChildCurAgeDescription;
   
   // Use child status at 18 if available, otherwise fall back to gameState.childDescription
-  const childCurAgeStatusForImage = await summarizeOutcome(truncatedCurAgeDescription);
+  const childCurAgeStatusForImage = await summarizeOutcome(truncatedCurAgeDescription, offline);
   console.log("childCurAgeStatusForImage", childCurAgeStatusForImage)
 
   // Add randomization elements to increase image diversity
@@ -468,6 +478,22 @@ const makeDirectImageRequest = async (
 };
 
 /**
+ * Compose the portrait brief from the player's 18-year history using local data
+ * ONLY — no network calls, so a player who never pays never costs us anything.
+ * The ending UI runs this while it works out whether to open the paywall, which
+ * makes the "composing the portrait" step the player sees real work rather than
+ * a stalled spinner. The paid path recomposes the brief with the LLM summariser
+ * for better quality, so this result is deliberately not reused.
+ */
+export const prepareEndingImagePrompt = async (
+  gameState: GameState,
+  endingSummary: string,
+  options: ImageGenerationOptions = {}
+): Promise<string> => {
+  return generateImagePrompt(gameState, endingSummary, options, /* offline */ true);
+};
+
+/**
  * Main function to generate ending card image
  */
 export const generateEndingImage = async (
@@ -476,7 +502,7 @@ export const generateEndingImage = async (
   options: ImageGenerationOptions = {}
 ): Promise<ImageGenerationResult> => {
   logger.info("🎨 Starting image generation for ending card");
-  
+
   return performanceMonitor.timeAsync('generateEndingImage', 'api', async () => {
     try {
       // Validate options first
@@ -487,10 +513,9 @@ export const generateEndingImage = async (
           error: 'Invalid image generation options'
         };
       }
-      
-      // Generate the image prompt
+
       const prompt = await generateImagePrompt(gameState, endingSummary, options);
-      
+
       // Debug log the full prompt for debugging purposes
       logger.debugImagePrompt(prompt, options);
       

@@ -213,7 +213,13 @@
     "blurredImageHint": "解锁查看清晰图片",
     "imageBlurredHint": "图片已生成，付费后可查看清晰版本",
     "creditsUsageShort": "积分使用",
-    "useCreditsHint": "使用积分解锁功能"
+    "useCreditsHint": "使用积分解锁功能",
+    "composingPortrait": "正在构思{{childName}}的画像…",
+    "composingPortraitHint": "回顾你刚刚走过的这十八年。",
+    "portraitReadyTitle": "{{childName}}的画像已准备就绪",
+    "portraitReadyHint": "解锁即可生成，看看{{childName}}长成了什么模样。",
+    "unlockAndReveal": "解锁并查看",
+    "changeArtStyle": "更换画风"
   },
   "share": {
     "title": "我在《养娃模拟器》把{{childName}}养到18岁啦！",

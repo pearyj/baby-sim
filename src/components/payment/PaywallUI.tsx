@@ -243,7 +243,12 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
   };
 
   const handlePayment = async () => {
-    if (!requireEmailVerification()) return;
+    // No OTP round-trip on the pay path. Credits are attributed to the anonymous
+    // session id, not the email (see api/webhook.ts), and Stripe collects a
+    // verified email at checkout anyway — so verifying here bought us nothing and
+    // cost every conversion. Verification still guards `handleCheckCredits`,
+    // where an unverified email *could* look up somebody else's balance.
+    if (!validateEmail(email.trim())) return;
     resetError();
 
     const trimmedEmail = email.trim();
@@ -551,10 +556,19 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
           {t('paywall.emailAgreement')}
         </Typography>
 
-        {/* Check Credits Button */}
-        <Button variant="outlined" fullWidth onClick={() => handleCheckCredits()} disabled={checkingCredits || !!emailError || !email} sx={{ mb: 2 }}>
-          {t('paywall.checkCredits')}
-        </Button>
+        {/* Secondary path for returning donors — deliberately quiet so it does not
+            compete with the single email + pay action below. */}
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+          <Button
+            size="small"
+            variant="text"
+            onClick={() => handleCheckCredits()}
+            disabled={checkingCredits || !!emailError || !email}
+            sx={{ textTransform: 'none', color: 'text.secondary', fontSize: '0.8rem' }}
+          >
+            {t('paywall.checkCredits')}
+          </Button>
+        </Box>
 
         {checkingCredits && (
           <Alert severity="info" sx={{ mb:2 }} icon={<CircularProgress size={20} />}>
@@ -663,7 +677,7 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
         <Button
           variant="contained"
           onClick={handlePayment}
-          disabled={isLoading || !!emailError || !email || (verificationEnabled && !emailVerified && !bypassVerification && !isEmailWhitelisted(email))}
+          disabled={isLoading || !!emailError || !email}
           startIcon={isLoading ? <CircularProgress size={20} /> : <CreditCard />}
           sx={{
             background: 'linear-gradient(45deg, #8D6E63 30%, #5D4037 90%)',
