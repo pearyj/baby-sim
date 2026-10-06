@@ -65,4 +65,33 @@ export function rateLimit(
   return true;
 }
 
+const hourlyBuckets = new Map<string, Bucket>();
+
+export function rateLimitHourly(
+  req: VercelRequest,
+  res: VercelResponse,
+  key: string,
+  maxPerHour: number,
+  extraKey?: string
+): boolean {
+  const now = Date.now();
+  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || (req.socket as any)?.remoteAddress || 'unknown';
+  const mapKey = `${key}:${extraKey || ip}`;
+  const bucket = hourlyBuckets.get(mapKey) || { tokens: maxPerHour, updatedAt: now };
+  const elapsedHours = (now - bucket.updatedAt) / 3600000;
+  const refill = Math.floor(elapsedHours * maxPerHour);
+  bucket.tokens = Math.min(maxPerHour, bucket.tokens + (refill > 0 ? refill : 0));
+  if (refill > 0) bucket.updatedAt = now;
+  if (bucket.tokens <= 0) {
+    applyCors(req, res);
+    res.setHeader('Retry-After', '3600');
+    res.status(429).json({ error: 'rate_limited' });
+    hourlyBuckets.set(mapKey, bucket);
+    return false;
+  }
+  bucket.tokens -= 1;
+  hourlyBuckets.set(mapKey, bucket);
+  return true;
+}
+
 

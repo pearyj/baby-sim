@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
+import { matchBlockedPattern } from './abuseFilter';
 
 // Allow up to ~2 minutes so volcengine's server-side queue (X-Ark-Max-Wait-Timeout-Ms,
 // configured to 60s below) plus the actual model response time still fits.
@@ -146,6 +147,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (typeof message.content !== 'string' || message.content.length > 20000) {
         return res.status(400).json({ error: 'Message content must be a string under 20000 characters' });
+      }
+    }
+
+    // The client's session-init call is fire-and-forget, so this is the gate
+    // that actually stops scripted abuse from reaching the paid LLM call.
+    for (const message of messages) {
+      const blockReason = matchBlockedPattern(message.content);
+      if (blockReason) {
+        console.warn('chat blocked (pattern):', blockReason);
+        return res.status(400).json({ error: 'blocked_content' });
       }
     }
 

@@ -1,5 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { supabaseAdmin } from './supabaseAdmin';
+import { rateLimitHourly } from './_utils';
+import { matchBlockedPattern, isDuplicateAbuse } from './abuseFilter';
 
 /**
  * POST /api/session-init
@@ -29,6 +31,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!style || typeof style !== 'string') {
     return res.status(400).json({ error: 'style required' });
   }
+
+  // Signature-based block of known scripted abuse templates.
+  const blockReason = matchBlockedPattern(customInstruction);
+  if (blockReason) {
+    console.warn('session-init blocked (pattern):', blockReason, 'anon:', anonId);
+    return res.status(400).json({ error: 'blocked_content' });
+  }
+
+  // Dedupe: same anon re-firing the same prompt repeatedly within an hour.
+  if (isDuplicateAbuse(anonId, customInstruction)) {
+    console.warn('session-init blocked (dedup):', 'anon:', anonId);
+    return res.status(429).json({ error: 'repeat_block' });
+  }
+
+  // Per-anon hourly cap on session creation (bots were creating 30+ sessions/day).
+  if (!rateLimitHourly(req, res, 'session-init', 20, anonId)) return;
 
   // Decide table (shadow in dev/preview by default to avoid polluting prod data)
   const env = process.env.VERCEL_ENV || 'development';
