@@ -26,16 +26,20 @@ interface HistoryEntry {
   question: string; 
   choice: string; 
   outcome: string;
+  imageKind?: 'sample' | 'generated';
   imageUrl?: string; // Generated image URL
   imageBase64?: string; // Generated image base64 data
 }
 
 export interface GameStateToStore {
+  specialRequirements?: string;
   player: PlayerProfile;
   child: ChildProfile;
   history: HistoryEntry[];
   currentYear: number; 
-  activeQuestion: Question | null; 
+  activeQuestion: Question | null;
+  nextQuestion?: Question | null;
+  feedbackText?: string | null;
   finance: number; // Finance level 0-10 (0=bankrupt, 10=wealthy)
   marital: number; // Marital relationship level 0-10 (0=partner left, 10=excellent)
   isSingleParent: boolean; // Single parent status
@@ -62,7 +66,7 @@ export interface GameStateToStore {
   gamePhase?: string;
 
   /** Generated images data for display in AdDisplay component. */
-  generatedImages?: { age: number; imageUrl?: string; imageBase64?: string }[];
+  generatedImages?: { age: number; imageUrl?: string; imageBase64?: string; imageKind?: 'sample' | 'generated' }[];
 }
 
 interface StoredState {

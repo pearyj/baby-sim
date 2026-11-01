@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   Card,
   CardContent,
@@ -109,6 +109,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
   
   // Add state for special requirements input
   const [specialRequirements, setSpecialRequirements] = useState('');
+  const startingRef = useRef(false);
+  const [isStarting, setIsStarting] = useState(false);
   
   // ─────────────────────────────────────────────
   // Game style selection state
@@ -186,6 +188,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
 
   // Handle starting a new game
   const handleStartNewGame = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setIsStarting(true);
+    try {
     // Ensure we have an anonymous ID before starting the session so that
     // all subsequent choice events are properly logged.
     let currentAnonId = anonId;
@@ -198,11 +204,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
     const kidId = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : Math.random().toString(36).slice(2);
     setKidId(kidId);
 
-    // Initialise session row in the database and wait for completion so that
-    // subsequent choice events & flag updates are guaranteed to have a matching row.
+    // Start analytics alongside the game so it cannot hold up the first scene.
     if (currentAnonId) {
       try {
-        await initSession(currentAnonId, kidId, gameStyle, specialRequirements || null, { lang: i18n.language });
+        void initSession(currentAnonId, kidId, gameStyle, specialRequirements || null, { lang: i18n.language });
       } catch (e) {
         if (import.meta.env.DEV) {
           console.warn('[WelcomeScreen] initSession failed (non-blocking)', e);
@@ -275,7 +280,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
           const randomIndex = Math.floor(Math.random() * filteredStates.length);
           const selectedState = filteredStates[randomIndex];
           logger.info("Selected pre-generated state:", selectedState, fallbackUsed ? "(using fallback)" : "");
-          initializeGame({ preloadedState: selectedState });
+          await initializeGame({ preloadedState: selectedState });
         } else {
           logger.warn("No pre-generated states found or array is empty, falling back to dynamic generation.");
 
@@ -290,15 +295,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
           }
 
           if (genderRequirement) {
-            initializeGame({ specialRequirements: genderRequirement });
+            await initializeGame({ specialRequirements: genderRequirement });
           } else {
-            initializeGame({});
+            await initializeGame({});
           }
         }
       } catch (error) {
         logger.error("Error loading or using pre-generated states:", error);
         // Fallback to default generation in case of error
-        initializeGame({}); 
+        await initializeGame({});
       }
     } else {
       // Combine gender requirement (if any) with user-entered special requirements
@@ -313,8 +318,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
       }
       const combinedRequirements = requirementsParts.join(' ');
       logger.info("Starting a new game with combined special requirements:", combinedRequirements);
-      initializeGame({ specialRequirements: combinedRequirements });
+      await initializeGame({ specialRequirements: combinedRequirements });
     }
+    } finally { startingRef.current = false; setIsStarting(false); }
   };
 
   // New handler for the "Start New Game" button when a saved game exists
@@ -634,6 +640,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
                   variant="contained"
                   color="primary"
                   onClick={handleStartNewGame}
+                  disabled={isStarting}
                   startIcon={<PlayArrow />}
                 >
                   {t('actions.startGame')}

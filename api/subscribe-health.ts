@@ -6,6 +6,7 @@ import { supabaseAdmin } from './supabaseAdmin';
  * Health check endpoint to verify Supabase connection and subscribers table
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (process.env.NODE_ENV !== 'development') return res.status(404).json({ error: 'not_found' });
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

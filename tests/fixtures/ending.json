@@ -1,0 +1,6 @@
+{
+  "player": { "gender": "female", "age": 47 },
+  "child": { "name": "Hana", "gender": "female", "age": 18, "haircolor": "black", "race": "asianPeople" },
+  "history": [{ "age": 17, "question": "Hana wants to apply to an accessible astronomy program.", "choice": "Help her compare scholarships and travel support.", "outcome": "Hana submits her application and plans her first independent train journey." }],
+  "endingSummaryText": "**Child's Status at 18:**\nHana is 18, deaf, and fluent in Japanese Sign Language. Her telescope case sits by the door beside a train pass and a notebook of star charts. She is preparing to start an astronomy course with accessible teaching materials.\n\n**How You Are as a Parent:**\nMei balanced nursing shifts, bills, and Hana's growing independence. Some trips were missed, but patient conversations and practical support helped Hana make her own plans.\n\n**Future Outlook:**\nStudy will bring costs and new barriers. Hana has friends, a support plan, and the confidence to ask for what she needs. The future remains open."
+}

@@ -57,7 +57,7 @@ export const ProviderToggle: React.FC = () => {
   };
 
   // Hide when not in game or when style is locked to premium (ultra)
-  if (!isInGame || locked) return null;
+  if (!import.meta.env.DEV || !isInGame || locked) return null;
 
   return (
     <Tooltip title={t('header.modelToggle') || 'Model'}>
@@ -88,7 +88,7 @@ export const ProviderToggle: React.FC = () => {
         }}
       >
         <ToggleButton value="volcengine" aria-label="Volcengine">
-          Deepseek
+          Doubao
         </ToggleButton>
         <ToggleButton value="gemini-flash" aria-label="Gemini">
           Gemini

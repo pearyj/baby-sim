@@ -4,6 +4,7 @@ const EMAIL_VERIFICATION_WHITELIST = new Set(['freecredits@babysim.fun']);
 
 export const isEmailVerificationWhitelisted = (email?: string | null): boolean => {
   if (!email) return false;
+  if (process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production') return false;
   return EMAIL_VERIFICATION_WHITELIST.has(email.trim().toLowerCase());
 };
 

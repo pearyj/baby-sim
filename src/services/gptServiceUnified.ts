@@ -1,11 +1,18 @@
+import { prepareChatMessages } from '../../shared/chatMessages';
+import { paidChatRecovery } from './paidChatRecovery';
+import { withGenerationRetry } from './generationRetry';
+import { normalizeInitialResponse, normalizeOutcomeResponse } from '../utils/normalizeGameResponse';
+import { gameRequestSignal } from './gameRequests';
+import { parseGameJson } from '../../shared/gameJson';
 import { API_CONFIG } from '../config/api';
+import { normalizeQuestion } from '../utils/normalizeQuestion';
 import i18n from '../i18n';
 import { throttledFetch } from '../utils/throttledFetch';
 import type { Question, GameState } from '../types/game';
 import logger from '../utils/logger';
 import { performanceMonitor } from '../utils/performanceMonitor';
 import { makeStreamingJSONRequest } from './streamingService';
-import { getOrCreateAnonymousId, consumeCreditAPI } from './paymentService';
+import { getOrCreateAnonymousId } from './paymentService';
 import { usePaymentStore } from '../stores/usePaymentStore';
 import {
   generateSystemPrompt as generateSystemPromptI18n,
@@ -102,7 +109,7 @@ export const getProviderByKey = (
       name: 'volcengine',
       apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
       apiKey: env.VITE_VOLCENGINE_LLM_API_KEY || '',
-      model: 'deepseek-v3-250324',
+      model: import.meta.env.VITE_VOLCENGINE_CHAT_MODEL || 'doubao-seed-character-260628',
     },
     'gemini-flash': {
       name: 'gemini',
@@ -110,16 +117,17 @@ export const getProviderByKey = (
       apiKey: geminiApiKey,
       model: 'gemini-2.5-flash',
     },
+    // Legacy key retained for stored games; premium now uses the Ark allowance.
     'gemini-pro': {
-      name: 'gemini',
-      apiUrl: geminiApiUrl,
-      apiKey: geminiApiKey,
-      model: 'gemini-3.0-pro',
+      name: 'volcengine',
+      apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+      apiKey: env.VITE_VOLCENGINE_LLM_API_KEY || '',
+      model: 'doubao-seed-2-1-pro-260915',
     }
   };
 
   if (key === 'gpt5') {
-    logger.info('🔁 Legacy provider key "gpt5" detected, redirecting to Gemini 3.0 Pro');
+    logger.info('🔁 Legacy provider key "gpt5" detected, redirecting to Doubao Seed 2.1 Pro');
     return providers['gemini-pro'];
   }
 
@@ -497,10 +505,10 @@ export const setGameStyle = (style: GameStyle) => {
   writePersistedGameStyle(style);
   // Enforce provider policy per style
   if (style === 'ultra') {
-    // Lock to Gemini 3.0 Pro and clear any override
+    // Lock to Doubao Seed 2.1 Pro and clear any override
     providerOverride = null;
     (API_CONFIG as any).ACTIVE_PROVIDER = 'gemini-pro';
-    logger.info('🔒 Ultra mode: locking to Gemini 3.0 Pro and disabling overrides');
+    logger.info('🔒 Ultra mode: locking to Doubao Seed 2.1 Pro and disabling overrides');
   } else {
     // Non-ultra: default Volcengine unless user has an override
     (API_CONFIG as any).ACTIVE_PROVIDER = providerOverride || 'volcengine';
@@ -519,7 +527,7 @@ export const isPremiumStyleActive = (): boolean => activeGameStyle === 'ultra';
 export const getProviderOverride = (): ProviderOverrideKey => providerOverride;
 
 export const setProviderOverride = (key: ProviderOverrideKey): void => {
-  // If ultra is active, ignore overrides and keep Gemini 3.0 Pro
+  // If ultra is active, ignore overrides and keep Doubao Seed 2.1 Pro
   if (activeGameStyle === 'ultra') {
     providerOverride = null;
     (API_CONFIG as any).ACTIVE_PROVIDER = 'gemini-pro';
@@ -537,8 +545,11 @@ export const setProviderOverride = (key: ProviderOverrideKey): void => {
 };
 
 export const getEffectiveProviderKey = (): 'openai' | 'volcengine' | 'gemini-pro' | 'gemini-flash' | 'deepseek' => {
-  // Ultra style is locked to Gemini 3.0 Pro
+  // Ultra style is locked to Doubao Seed 2.1 Pro
   if (activeGameStyle === 'ultra') return 'gemini-pro';
+  // Public standard play stays on the allowance-covered provider. Provider
+  // comparisons and legacy overrides remain available in development.
+  if (import.meta.env.PROD) return 'volcengine';
   // Otherwise respect explicit override, fallback to Volcengine
   if (providerOverride === 'volcengine' || providerOverride === 'gemini-flash') return providerOverride;
   return 'volcengine';
@@ -592,120 +603,9 @@ export interface GPTServiceOptions {
   onProgress?: (partialContent: string) => void;
 }
 
-// Strip leading `+` from numeric values outside string literals.
-// doubao-seed-2-0-lite emits `"financeDelta": +1` which strict JSON rejects.
-const stripPlusBeforeDigits = (s: string): string => {
-  let out = '';
-  let inString = false;
-  let escape = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (inString) {
-      if (escape) escape = false;
-      else if (c === '\\') escape = true;
-      else if (c === '"') inString = false;
-      out += c;
-      continue;
-    }
-    if (c === '"') { inString = true; out += c; }
-    else if (c === '+' && /[0-9]/.test(s[i + 1] || '')) { /* drop */ }
-    else out += c;
-  }
-  return out;
-};
-
-// Helper function to safely parse JSON from API responses
-const safeJsonParse = (content: string): any => {
-  logger.info("🔍 Parsing JSON response");
-
-  // Remove any markdown code block markers if present
-  let jsonContent = stripPlusBeforeDigits(content
-    .replace(/```(json)?/g, '') // Remove ```json or ``` markers
-    .replace(/```/g, '')        // Remove closing ``` markers
-    .trim());                    // Remove extra whitespace
-  
-  try {
-    // More aggressive JSON content cleaning
-    jsonContent = jsonContent
-      // Remove illegal control characters
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
-      // Fix common escape sequence issues
-      .replace(/\\u0000|\\u0001|\\u0002|\\u0003|\\u0004|\\u0005|\\u0006|\\u0007|\\b|\\v|\\f|\\u000e|\\u000f/g, '')
-      .replace(/\\u0010|\\u0011|\\u0012|\\u0013|\\u0014|\\u0015|\\u0016|\\u0017/g, '')
-      .replace(/\\u0018|\\u0019|\\u001a|\\u001b|\\u001c|\\u001d|\\u001e|\\u001f/g, '')
-      // Fix malformed escape sequences in strings
-      .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\') // Fix invalid escape sequences
-      // Fix unescaped quotes within strings (this is tricky, but we'll try a basic approach)
-      .replace(/"([^"\\]*)\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})([^"]*?)"/g, '"$1\\\\$2"')
-      // Remove any trailing incomplete structures
-      .replace(/,\s*$/, '') // Remove trailing commas
-      .replace(/\]\s*$/g, '}'); // Fix incomplete arrays/objects
-    
-    logger.info("🧹 Cleaned JSON content for parsing");
-    
-    const parsed = JSON.parse(jsonContent);
-    logger.info("✅ JSON parsed successfully:", JSON.stringify(parsed, null, 2).substring(0, 500) + (JSON.stringify(parsed, null, 2).length > 500 ? "..." : ""));
-    return parsed;
-  } catch (error) {
-    logger.error('❌ JSON parsing error:', error);
-    logger.error('Original content:', content.substring(0, 1000));
-    logger.error('Cleaned content:', jsonContent.substring(0, 1000));
-    
-    // Try a fallback approach - extract JSON manually if possible
-    try {
-      // Look for JSON-like structure in the response
-      const jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const fallbackJson = jsonMatch[0]
-          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
-          .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\')
-          .replace(/,\s*([}\]])/g, '$1'); // Remove trailing commas before closing
-        
-        logger.info("🔧 Attempting fallback JSON parsing");
-        const fallbackParsed = JSON.parse(fallbackJson);
-        logger.info("✅ Fallback JSON parsing successful");
-        return fallbackParsed;
-      }
-    } catch (fallbackError) {
-      logger.error('❌ Fallback JSON parsing also failed:', fallbackError);
-    }
-    
-    throw error;
-  }
-};
-
-// Helper to charge credits for premium Gemini interactions
-const chargePremiumInteraction = async (): Promise<void> => {
-  // Charge only when premium Gemini is the effective provider
-  const effectiveKey = getEffectiveProviderKey();
-  if (effectiveKey !== 'gemini-pro') return;
-
-  const anonId = getOrCreateAnonymousId();
-  // Prefer charging against email balance first to avoid "no_credits" on anon_id
-  const email = (() => {
-    try {
-      return usePaymentStore.getState().email || undefined;
-    } catch (_) {
-      return undefined;
-    }
-  })();
-
-  try {
-    const result = await consumeCreditAPI(anonId, email, 0.05);
-    // Update local store with remaining balance
-    try {
-      usePaymentStore.setState({ credits: result.remaining });
-    } catch (_) {
-      /* ignore state update errors */
-    }
-  } catch (error: any) {
-    // Propagate explicit no_credits errors so that caller can trigger paywall
-    if (error instanceof Error && error.message === 'no_credits') {
-      throw error;
-    }
-    // Silently ignore other failures (network, etc.) to avoid blocking gameplay
-  }
-};
+// One parser is shared by streamed, buffered, and paid responses.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const safeJsonParse: (content: string) => any = parseGameJson;
 
 // Helper function to make API requests with the (possibly overridden) provider
 const makeModelRequest = async (messages: ChatMessage[]): Promise<OpenAIResponse> => {
@@ -755,21 +655,31 @@ const makeModelRequest = async (messages: ChatMessage[]): Promise<OpenAIResponse
   }
   
   // Use serverless function
+  const wallet = { anonId: getOrCreateAnonymousId(), email: usePaymentStore.getState().email || undefined };
+  const ticket = effectiveProviderKey === 'gemini-pro' ? await paidChatRecovery.begin(wallet, effectiveProviderKey, prepareChatMessages(cleanedMessages)) : undefined;
   try {
     const response = await throttledFetch(API_CONFIG.SERVERLESS_API_URL, {
       method: 'POST',
+      signal: AbortSignal.any([gameRequestSignal(), AbortSignal.timeout(45_000)]),
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         messages: cleanedMessages,
         provider: effectiveProviderKey as any,
-        streaming: false
+        streaming: false,
+        ...wallet,
+        requestId: ticket?.requestId || crypto.randomUUID()
       })
     });
 
     const responseText = await response.text();
     if (!response.ok) {
+      if (ticket) {
+        let payload: unknown;
+        try { payload = JSON.parse(responseText); } catch { /* Keep an uncertain gateway response recoverable. */ }
+        paidChatRecovery.rejectResponse(ticket, response.status, payload);
+      }
       performanceMonitor.endTiming(`API-${provider.name}-request`);
       logger.error(`❌ Serverless API Error:`, response.status, responseText);
       throw new Error(`Failed serverless request: ${response.statusText || responseText}`);
@@ -786,6 +696,8 @@ const makeModelRequest = async (messages: ChatMessage[]): Promise<OpenAIResponse
     
     performanceMonitor.endTiming(`API-${provider.name}-request`);
 
+    if (ticket) paidChatRecovery.complete(ticket);
+    if (effectiveProviderKey === 'gemini-pro') void usePaymentStore.getState().fetchCredits(undefined, true);
     return data as OpenAIResponse;
   } catch (error) {
     performanceMonitor.endTiming(`API-${provider.name}-request`);
@@ -920,6 +832,10 @@ interface GenerateInitialStateOptions {
   preloadedState?: InitialStateType;
 }
 
+const standardGeneration = <T>(operation: () => Promise<T>, onProgress?: (content: string) => void) => withGenerationRetry(operation, {
+  standard: getEffectiveProviderKey() === 'volcengine', signal: gameRequestSignal(), onRetry: () => onProgress?.(''),
+});
+
 // Unified service functions
 export const generateQuestion = async (
   gameState: GameState, 
@@ -928,9 +844,9 @@ export const generateQuestion = async (
   const { streaming = false, onProgress } = options;
   
   if (streaming && onProgress) {
-    return generateQuestionStreaming(gameState, onProgress);
+    return standardGeneration(() => generateQuestionStreaming(gameState, onProgress), onProgress);
   } else {
-    return generateQuestionSync(gameState);
+    return standardGeneration(() => generateQuestionSync(gameState));
   }
 };
 
@@ -947,9 +863,9 @@ export const generateOutcomeAndNextQuestion = async (
   const { streaming = false, onProgress } = options;
   
   if (streaming && onProgress) {
-    return generateOutcomeAndNextQuestionStreaming(gameState, question, choice, onProgress);
+    return standardGeneration(() => generateOutcomeAndNextQuestionStreaming(gameState, question, choice, onProgress), onProgress);
   } else {
-    return generateOutcomeAndNextQuestionSync(gameState, question, choice);
+    return standardGeneration(() => generateOutcomeAndNextQuestionSync(gameState, question, choice));
   }
 };
 
@@ -957,6 +873,7 @@ export const generateInitialState = async (
   options?: GenerateInitialStateOptions
 ): Promise<GameState> => {
   const { specialRequirements, preloadedState } = options || {};
+  setSpecialRequirements(specialRequirements);
   
   if (preloadedState) {
     return performanceMonitor.timeSync('generateInitialState-preloaded', 'local', () => {
@@ -972,13 +889,13 @@ export const generateInitialState = async (
         currentQuestion: null,
         feedbackText: null,
         endingSummaryText: null,
-        finance: preloadedState.finance || 5,
+        finance: preloadedState.finance ?? 5,
         isSingleParent: preloadedState.isSingleParent || false,
       } as GameState;
     });
   }
   
-  return generateInitialStateSync(specialRequirements);
+  return standardGeneration(() => generateInitialStateSync(specialRequirements));
 };
 
 export const generateEnding = async (
@@ -988,9 +905,9 @@ export const generateEnding = async (
   const { streaming = false, onProgress } = options;
   
   if (streaming && onProgress) {
-    return generateEndingStreaming(gameState, onProgress);
+    return standardGeneration(() => generateEndingStreaming(gameState, onProgress), onProgress);
   } else {
-    return generateEndingSync(gameState);
+    return standardGeneration(() => generateEndingSync(gameState));
   }
 };
 
@@ -1066,10 +983,8 @@ const generateQuestionSync = async (gameState: GameState): Promise<Question & { 
         options: result.options,
         isExtremeEvent: result.isExtremeEvent || false
       };
-      // Charge premium credit per interaction (post-success), excluding initialization
-      await chargePremiumInteraction();
 
-      return question;
+      return normalizeQuestion(question, gameState.isSingleParent);
     } catch (error) {
       logger.error('❌ Error generating question:', error);
       throw error;
@@ -1164,27 +1079,7 @@ const generateOutcomeAndNextQuestionSync = async (
         console.log('🔍 ===== END GENERATE OUTCOME DEBUG =====\n');
       }
       
-      const response: {
-        outcome: string;
-        nextQuestion?: Question & { isExtremeEvent: boolean };
-        isEnding?: boolean;
-      } = {
-        outcome: result.outcome
-      };
-      
-      if (result.nextQuestion && shouldGenerateNextQuestion) {
-        response.nextQuestion = {
-          id: `q_${Date.now()}`,
-          question: result.nextQuestion.question,
-          options: result.nextQuestion.options,
-          isExtremeEvent: result.nextQuestion.isExtremeEvent || false
-        };
-      } else if (!shouldGenerateNextQuestion) {
-        response.isEnding = true;
-      }
-      // Charge premium credit per interaction (post-success), excluding initialization
-      await chargePremiumInteraction();
-
+      const response = normalizeOutcomeResponse(result, gameState.child.age, gameState.isSingleParent);
       return response;
     } catch (error) {
       logger.error('❌ Error generating outcome and next question:', error);
@@ -1218,7 +1113,7 @@ const generateInitialStateSync = async (specialRequirements?: string): Promise<G
       logger.info('📄 API response content (initial state):', content.substring(0, 300) + (content.length > 300 ? "..." : ""));
       
       const parsedState = performanceMonitor.timeSync('safeJsonParse-initialState', 'local', () => {
-        return safeJsonParse(content) as GameState;
+        return normalizeInitialResponse(safeJsonParse(content));
       });
 
       return enrichInitialStateChild(parsedState, specialRequirements);
@@ -1256,8 +1151,6 @@ const generateEndingSync = async (gameState: GameState): Promise<string> => {
       });
       
       const formatted = formatEndingResult(result);
-      // Charge premium credit per interaction (post-success), excluding initialization
-      await chargePremiumInteraction();
       return formatted;
     } catch (error) {
       logger.error('❌ Error generating ending:', error);
@@ -1310,7 +1203,7 @@ const generateQuestionStreaming = async (
             isExtremeEvent: result.isExtremeEvent || false
           };
           
-          resolve(question);
+          resolve(normalizeQuestion(question, gameState.isSingleParent));
         } catch (error) {
           logger.error('❌ Error processing streaming question result:', error);
           reject(error);
@@ -1370,25 +1263,7 @@ const generateOutcomeAndNextQuestionStreaming = async (
         }
         
         try {
-          const response: {
-            outcome: string;
-            nextQuestion?: Question & { isExtremeEvent: boolean };
-            isEnding?: boolean;
-          } = {
-            outcome: result.outcome
-          };
-          
-          if (result.nextQuestion && shouldGenerateNextQuestion) {
-            response.nextQuestion = {
-              id: `q_${Date.now()}`,
-              question: result.nextQuestion.question,
-              options: result.nextQuestion.options,
-              isExtremeEvent: result.nextQuestion.isExtremeEvent || false
-            };
-          } else if (!shouldGenerateNextQuestion) {
-            response.isEnding = true;
-          }
-          
+          const response = normalizeOutcomeResponse(result, gameState.child.age, gameState.isSingleParent);
           resolve(response);
         } catch (error) {
           logger.error('❌ Error processing streaming outcome result:', error);

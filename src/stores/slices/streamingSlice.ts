@@ -1,3 +1,4 @@
+import { applyChoiceStats } from '../../utils/choiceStats';
 import logger from '../../utils/logger';
 import i18n from '../../i18n';
 import * as gptService from '../../services/gptServiceUnified';
@@ -101,6 +102,7 @@ export const createStreamingActions = (
       const question = await gptService.generateQuestion(fullGameStateForApi, {
         streaming: true,
         onProgress: (partialContent: string) => {
+          if (get().child !== child) return;
           set((prevState: any) => ({
             ...prevState,
             streamingContent: partialContent,
@@ -108,6 +110,7 @@ export const createStreamingActions = (
         },
       });
 
+      if (get().child !== child) return;
       logger.debug('Successfully received streaming question from API:', question);
 
       const newState = {
@@ -125,6 +128,7 @@ export const createStreamingActions = (
       set((prevState: any) => ({ ...prevState, ...newState }));
       saveGameStateFn(get());
     } catch (err) {
+      if (get().child !== child) return;
       logger.error('Error in loadQuestionStreaming function:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to load question.';
 
@@ -150,6 +154,7 @@ export const createStreamingActions = (
   },
 
   selectOptionStreaming: async (optionId: string) => {
+    if (get().isLoading || get().gamePhase !== 'playing') return;
     const {
       currentQuestion,
       player,
@@ -213,67 +218,12 @@ export const createStreamingActions = (
       return;
     }
 
-    let financeDelta = selectedOption.financeDelta || selectedOption.cost || 0;
-    if (child.age <= 5 && financeDelta < 0) {
-      logger.debug(`Skipping finance deduction of ${financeDelta} because child age (${child.age}) ≤ 5`);
-      financeDelta = 0;
-    }
-    const maritalDelta = selectedOption.maritalDelta || 0;
-
-    const newFinance = Math.max(0, Math.min(10, get().finance + financeDelta));
-    const newMarital = Math.max(0, Math.min(10, get().marital + maritalDelta));
-
-    const wasBankrupt = get().finance === 0;
-    const isNowBankrupt = newFinance === 0;
-
-    logger.info(`💰 Finance: ${get().finance} + ${financeDelta} = ${newFinance}`);
-    logger.info(`💕 Marital: ${get().marital} + ${maritalDelta} = ${newMarital}`);
-
-    if (wasBankrupt && (selectedOption as any).isRecovery) {
-      const recoveredFinance = Math.max(3, newFinance + 2);
-      logger.info(`🎉 Player recovered from bankruptcy! Finance improved from ${newFinance} to ${recoveredFinance}`);
-      set((prevState: any) => ({
-        ...prevState,
-        finance: recoveredFinance,
-        marital: newMarital,
-        gamePhase: 'generating_outcome',
-        isLoading: true,
-        isStreaming: true,
-        streamingContent: '',
-        streamingType: 'outcome',
-        error: null,
-      }));
-      logger.debug(`Bankruptcy recovery: Finance set to ${recoveredFinance}, Marital set to ${newMarital}`);
-    } else {
-      if (newFinance === 0 && !wasBankrupt) {
-        logger.warn(`Bankruptcy reached! Finance dropped to 0`);
-      }
-      set((prevState: any) => ({
-        ...prevState,
-        finance: newFinance,
-        marital: newMarital,
-        gamePhase: 'generating_outcome',
-        isLoading: true,
-        isStreaming: true,
-        streamingContent: '',
-        streamingType: 'outcome',
-        error: null,
-      }));
-      logger.debug(
-        `Finance updated: ${get().finance} + ${financeDelta} = ${newFinance}. Marital updated: ${get().marital} + ${maritalDelta} = ${newMarital}. Is Bankrupt: ${isNowBankrupt}`,
-      );
-    }
-
-    const intermediateState = {
-      ...get(),
-      pendingChoice: {
-        questionId: currentQuestion.id,
-        optionId: selectedOption.id,
-        questionText: currentQuestion.question,
-        optionText: selectedOption.text,
-      },
-    };
-    saveGameStateFn(intermediateState);
+    const choiceStats = applyChoiceStats(get(), selectedOption, child.age);
+    set((previous: any) => ({ ...previous, gamePhase: 'generating_outcome', isLoading: true,
+      isStreaming: true, streamingContent: '', streamingType: 'outcome', error: null,
+      pendingChoice: { questionId: currentQuestion.id, optionId: selectedOption.id,
+        questionText: currentQuestion.question, optionText: selectedOption.text } }));
+    saveGameStateFn(get());
 
     try {
       const eventAge = child.age;
@@ -287,8 +237,8 @@ export const createStreamingActions = (
         currentQuestion: cQ_store,
         feedbackText: ft_store,
         isSingleParent: isSingleParent,
-        finance: get().finance,
-        marital: get().marital,
+        finance: choiceStats.finance,
+        marital: choiceStats.marital,
       };
 
       const result = await gptService.generateOutcomeAndNextQuestion(
@@ -298,6 +248,7 @@ export const createStreamingActions = (
         {
           streaming: true,
           onProgress: (partialContent: string) => {
+            if (get().child !== child || get().currentQuestion !== currentQuestion) return;
             set((prevState: any) => ({
               ...prevState,
               streamingContent: partialContent,
@@ -306,6 +257,7 @@ export const createStreamingActions = (
         },
       );
 
+      if (get().child !== child || get().currentQuestion !== currentQuestion) return;
       const newHistoryEntry: HistoryEntry = {
         age: eventAge,
         question: currentQuestion.question,
@@ -321,6 +273,7 @@ export const createStreamingActions = (
       logger.debug(`Updated history: Removed entry for age ${eventAge} if it existed, added new entry`);
 
       const newState = {
+        ...choiceStats,
         feedbackText: result.outcome,
         nextQuestion: result.nextQuestion || null,
         isEnding: result.isEnding || false,
@@ -352,21 +305,12 @@ export const createStreamingActions = (
         })();
       }
     } catch (err) {
+      if (get().child !== child || get().currentQuestion !== currentQuestion) return;
       logger.error('Error generating outcome in streaming store:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Failed to process selection.';
-      set((prevState: any) => ({
-        ...prevState,
-        gamePhase: 'feedback',
-        error: errorMessage,
-        isLoading: false,
-        isStreaming: false,
-        streamingContent: '',
-        streamingType: null,
-        showFeedback: true,
-        feedbackText: i18n.t('messages.processChoiceError', { errorMessage }) as string,
-      }));
+      set((previous: any) => ({ ...previous, gamePhase: 'playing', error: i18n.t('messages.choiceRetry'),
+        isLoading: false, isStreaming: false, streamingContent: '', streamingType: null,
+        showFeedback: false, feedbackText: null, pendingChoice: null }));
+      saveGameStateFn(get());
     }
   },
 });
-
-

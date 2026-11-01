@@ -124,6 +124,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
   const { anonId, kidId } = usePaymentStore(state => ({ anonId: state.anonId, kidId: state.kidId }));
   // addGeneratedImage removed - image storage now handled in imageGenerationService
   const [isGenerating, setIsGenerating] = useState(false);
+  const generationInFlight = useRef(false);
   const [generatedImage, setGeneratedImage] = useState<ImageGenerationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [artStyleInput, setArtStyleInput] = useState<string>('');
@@ -176,7 +177,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
     };
   };
 
-  const handleGenerateImage = async () => {
+  const performGeneration = async () => {
     if (anonId && kidId) {
       logEvent(anonId, kidId, 'generate_image_clicked', { hasCredits, artStyle: artStyleInput || null });
     }
@@ -265,6 +266,13 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleGenerateImage = async () => {
+    if (generationInFlight.current) return;
+    generationInFlight.current = true;
+    try { await performGeneration(); }
+    finally { generationInFlight.current = false; }
   };
 
   const handleRetry = () => {
@@ -389,7 +397,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
               color: '#8D6E63',
               fontSize: '0.9rem'
             }}>
-              AI is creating a personalized image for your parenting journey...
+              {t('messages.creatingPersonalizedPhoto')}
             </Typography>
           </Box>
         </GenerateImageContainer>
@@ -405,7 +413,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
               onClick={handleRetry}
               disabled={isGenerating}
             >
-              Retry
+              {t('actions.retry')}
             </Button>
           }
           sx={{ mt: 2 }}

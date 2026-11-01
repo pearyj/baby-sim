@@ -20,7 +20,9 @@ const escapeHtml = (raw: string) =>
 function isAllowedImage(img: string): boolean {
   try {
     const u = new URL(img);
-    if (u.host !== ALLOWED_IMAGE_HOST) return false;
+    let configuredHost = '';
+    try { configuredHost = new URL(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').host; } catch { /* Keep legacy shared images usable. */ }
+    if (u.protocol !== 'https:' || u.username || u.password || ![ALLOWED_IMAGE_HOST, configuredHost].includes(u.host)) return false;
     if (!u.pathname.startsWith(ALLOWED_IMAGE_PATH_PREFIX)) return false;
     return true;
   } catch {
@@ -35,40 +37,41 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
   const lang = ['en', 'zh', 'es', 'ja'].includes(rawLang) ? rawLang : 'en';
 
   const img = isAllowedImage(rawImg) ? rawImg : 'https://babysim.fun/og-image.png';
-  const nameSafe = rawName ? escapeHtml(rawName) : '';
+  const displayName = rawName.trim();
 
   const copy: Record<string, { title: string; desc: string; cta: string }> = {
     en: {
-      title: nameSafe ? `I raised ${nameSafe} on BabySim` : 'A parenting story from BabySim',
-      desc: nameSafe
-        ? `See how ${nameSafe} grew up from birth to 18. Raise your own child on babysim.fun.`
+      title: displayName ? `I raised ${displayName} on BabySim` : 'A parenting story from BabySim',
+      desc: displayName
+        ? `See how ${displayName} grew up from birth to 18. Raise your own child on babysim.fun.`
         : 'Raise your own AI baby from birth to 18 on babysim.fun.',
       cta: 'Raise your own baby →',
     },
     zh: {
-      title: nameSafe ? `我在 BabySim 养大了 ${nameSafe}` : '来自 BabySim 的养娃故事',
-      desc: nameSafe
-        ? `看看 ${nameSafe} 从出生到 18 岁的成长。在 babysim.fun 养你自己的娃。`
+      title: displayName ? `我在 BabySim 养大了 ${displayName}` : '来自 BabySim 的养娃故事',
+      desc: displayName
+        ? `看看 ${displayName} 从出生到 18 岁的成长。在 babysim.fun 养你自己的娃。`
         : '在 babysim.fun 从零开始养一个 AI 宝宝到 18 岁。',
       cta: '开始养自己的娃 →',
     },
     es: {
-      title: nameSafe ? `Crié a ${nameSafe} en BabySim` : 'Una historia de crianza en BabySim',
-      desc: nameSafe
-        ? `Mira cómo ${nameSafe} creció desde recién nacido hasta los 18. Cría a tu propio hijo en babysim.fun.`
+      title: displayName ? `Crié a ${displayName} en BabySim` : 'Una historia de crianza en BabySim',
+      desc: displayName
+        ? `Mira cómo ${displayName} creció desde recién nacido hasta los 18. Cría a tu propio hijo en babysim.fun.`
         : 'Cría a tu propio bebé desde recién nacido hasta los 18 en babysim.fun.',
       cta: 'Cría a tu propio bebé →',
     },
     ja: {
-      title: nameSafe ? `BabySim で ${nameSafe} を育てました` : 'BabySim の子育てストーリー',
-      desc: nameSafe
-        ? `${nameSafe} が 0 歳から 18 歳になるまでの物語。あなたも babysim.fun で育児を始めよう。`
+      title: displayName ? `BabySim で ${displayName} を育てました` : 'BabySim の子育てストーリー',
+      desc: displayName
+        ? `${displayName} が 0 歳から 18 歳になるまでの物語。あなたも babysim.fun で育児を始めよう。`
         : 'babysim.fun で AI ベビーを 0 歳から 18 歳まで育てよう。',
       cta: '自分の赤ちゃんを育てる →',
     },
   };
   const { title, desc, cta } = copy[lang];
-  const canonical = `https://babysim.fun/?utm_source=share&utm_medium=story_card`;
+  const canonical = `https://babysim.fun/api/share?${new URLSearchParams({ img, name: displayName, lang })}`;
+  const startUrl = 'https://babysim.fun/?utm_source=share&utm_medium=story_card';
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Cache aggressively — the ID is essentially a content hash on the image URL.
@@ -80,14 +83,14 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(desc)}" />
-<link rel="canonical" href="${canonical}" />
+<link rel="canonical" href="${escapeHtml(canonical)}" />
 
 <meta property="og:type" content="article" />
 <meta property="og:title" content="${escapeHtml(title)}" />
 <meta property="og:description" content="${escapeHtml(desc)}" />
 <meta property="og:image" content="${escapeHtml(img)}" />
-<meta property="og:image:alt" content="${escapeHtml(nameSafe || 'Baby Simulator ending')}" />
-<meta property="og:url" content="${canonical}" />
+<meta property="og:image:alt" content="${escapeHtml(displayName || 'Baby Simulator ending')}" />
+<meta property="og:url" content="${escapeHtml(canonical)}" />
 <meta property="og:site_name" content="Baby Simulator" />
 
 <meta name="twitter:card" content="summary_large_image" />
@@ -113,10 +116,10 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
 </head>
 <body>
 <main>
-  <img class="img" src="${escapeHtml(img)}" alt="${escapeHtml(nameSafe || 'Ending image')}" loading="eager" />
+  <img class="img" src="${escapeHtml(img)}" alt="${escapeHtml(displayName || 'Ending image')}" loading="eager" />
   <h1>${escapeHtml(title)}</h1>
   <p>${escapeHtml(desc)}</p>
-  <a class="cta" href="${canonical}">${escapeHtml(cta)}</a>
+  <a class="cta" href="${startUrl}">${escapeHtml(cta)}</a>
   <div class="credit">babysim.fun</div>
 </main>
 </body>

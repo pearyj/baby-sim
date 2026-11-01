@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePaymentStore } from '../../stores/usePaymentStore';
 import { PaywallUI } from './PaywallUI';
 import { logEvent } from '../../services/eventLogger';
+import { IMAGE_CREDIT_COST } from '../../../shared/economy';
 
 interface PaywallGateProps {
   children: React.ReactNode;
@@ -14,9 +15,6 @@ interface PaywallGateProps {
 
 // Feature flag check (in real app, this would come from env or config)
 const PAYWALL_VERSION = import.meta.env.VITE_PAYWALL_VERSION || 'test';
-const IS_DEV = import.meta.env.DEV;
-// Enforce paywall in development as well as in production mode
-const ENFORCE_PAYWALL = IS_DEV || PAYWALL_VERSION === 'prod';
 
 export const PaywallGate: React.FC<PaywallGateProps> = ({ 
   children, 
@@ -34,26 +32,12 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     error,
     initializeAnonymousId,
     fetchCredits,
-    consumeCredit,
     resetError,
     email
   } = usePaymentStore();
   
   const [showPaywall, setShowPaywall] = useState(false);
   const [hasInitialized, setHasInitialized] = useState(false);
-  const [waitingForCredit, setWaitingForCredit] = useState(false);
-
-  // Feature flag check - if paywall is off AND not in dev, allow bypass
-  if (PAYWALL_VERSION === 'off' && !IS_DEV) {
-    return <>{children}</>;
-  }
-
-  // Fallback bypass check
-  const skipPaywall = new URLSearchParams(window.location.search).get('skipPaywall') === 'yes';
-  // Only honor skipPaywall when not enforcing (i.e., not dev and not prod mode)
-  if (skipPaywall && !ENFORCE_PAYWALL) {
-    return <>{children}</>;
-  }
 
   useEffect(() => {
     // Initialize payment store when PaywallGate is used
@@ -77,27 +61,12 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
 
   // Allow generation if credits available, but don't deduct yet.
   const handleGenerateImage = () => {
-    // Enforce paywall logic in development and production mode
-    if (ENFORCE_PAYWALL) {
-      // Require email first
-      if (!email) {
-        openPaywall('no_email');
-        return false;
-      }
-
-      // If credits required and none available, show paywall
-      if (requiresCredits && credits <= 0) {
-        openPaywall('no_credits');
-        return false;
-      }
-    }
-
     // If credits already known and >0 allow, else open paywall / checker
     if (!requiresCredits) {
       return true;
     }
 
-    if (credits > 0) {
+    if (credits >= IMAGE_CREDIT_COST) {
       return true;
     }
 
@@ -106,17 +75,17 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     return false;
   };
 
-  // Wrap onImageGenerated to deduct credit after success
+  // The server settles the charge; this callback only refreshes the display.
   const createEnhancedProps = (childProps: any) => {
     const originalOnImageGenerated = childProps.onImageGenerated;
     return {
       onBeforeGenerate: handleGenerateImage,
-      hasCredits: credits > 0,
+      hasCredits: credits >= IMAGE_CREDIT_COST,
       creditsCount: credits,
       onImageGenerated: async (result: any) => {
         if (result?.success && requiresCredits) {
-          const succeeded = await consumeCredit();
-          if (succeeded) onCreditConsumed?.();
+          await fetchCredits(undefined, true);
+          onCreditConsumed?.();
         }
         originalOnImageGenerated?.(result);
       },
@@ -127,13 +96,6 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
     setShowPaywall(false);
     resetError();
   };
-
-  // Ensure any pending poll is cleared if component unmounts
-  useEffect(() => {
-    return () => {
-      setWaitingForCredit(false);
-    };
-  }, []);
 
   // Loading state
   if (isLoading && !hasInitialized) {
@@ -165,7 +127,7 @@ export const PaywallGate: React.FC<PaywallGateProps> = ({
       if (componentName === 'AIImageGenerator' || (hasGameState && hasEndingSummary)) {
         return React.cloneElement(child as React.ReactElement<any>, {
           ...createEnhancedProps(child.props),
-          isCheckingCredits: waitingForCredit && credits === 0,
+          isCheckingCredits: isLoading && credits === 0,
         });
       }
     }

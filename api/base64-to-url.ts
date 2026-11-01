@@ -11,6 +11,8 @@ export interface Base64ToUrlResponse {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handlePreflight(req, res)) return;
+  // Legacy debugging utility. Real portraits are stored by the billed image API.
+  if (process.env.NODE_ENV !== 'development' && process.env.VERCEL_ENV !== 'development') return res.status(404).json({ error: 'Not found' });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   applyCors(req, res);
   if (!rateLimit(req, res, 'base64-to-url', 60)) return;

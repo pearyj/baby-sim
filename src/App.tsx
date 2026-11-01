@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   CircularProgress,
+  Alert,
   Chip,
   Fade,
   Dialog,
@@ -183,9 +184,7 @@ function App() {
   }))
 
   // Payment store for premium gating
-  const { credits, email, fetchCredits, anonId, initializeAnonymousId } = usePaymentStore(state => ({
-    credits: state.credits,
-    email: state.email,
+  const { fetchCredits, anonId, initializeAnonymousId } = usePaymentStore(state => ({
     fetchCredits: state.fetchCredits,
     anonId: state.anonId,
     initializeAnonymousId: state.initializeAnonymousId,
@@ -495,7 +494,7 @@ function App() {
             childName: child?.name
           });
 
-          // Create a safe wrapper for continueGame with premium (ultra) gating on every Gemini 3.0 Pro call
+          // Create a safe wrapper for continueGame with premium (ultra) gating on every premium story response
           const safeContinue = async () => {
             const storeContinueGame = useGameStore.getState().continueGame;
 
@@ -507,8 +506,8 @@ function App() {
                 }
                 await fetchCredits();
               } catch (_) {}
-              // Require email and at least 0.05 credits for premium interactions
-              if (!email || typeof credits !== 'number' || credits < 0.05) {
+              // Use the refreshed balance for the current wallet.
+              if (usePaymentStore.getState().credits < 0.05) {
                 setShowLLMPaywall(true);
                 return;
               }
@@ -560,7 +559,7 @@ function App() {
                 }
                 await fetchCredits();
               } catch (_) {}
-              if (!email || typeof credits !== 'number' || credits < 0.05) {
+              if (usePaymentStore.getState().credits < 0.05) {
                 setShowLLMPaywall(true);
                 return;
               }
@@ -568,6 +567,8 @@ function App() {
             await storeSelectOption(optionId);
           };
           return (
+            <>
+            {error && <Alert severity="warning" sx={{ maxWidth: 720, mx: 'auto', mb: 2 }}>{error}</Alert>}
             <QuestionDisplay
               question={currentQuestion}
               onSelectOption={safeSelectOption}
@@ -576,6 +577,7 @@ function App() {
               isStreaming={isStreaming && streamingType === 'question'}
               streamingContent={streamingContent}
             />
+            </>
           );
         } else if (gamePhase === 'loading_question' && isLoading) { 
           // Show streaming content if available, otherwise show loading

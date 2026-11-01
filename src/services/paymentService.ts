@@ -1,5 +1,7 @@
 import type { CreditInfo, CheckoutSessionRequest, CheckoutSessionResponse } from '../types/payment';
-import { request, CreditInfoSchema, CheckoutSessionResponseSchema, ConsumeCreditSchema } from './apiClient';
+import { request, CreditInfoSchema, CheckoutSessionResponseSchema, ConsumeCreditSchema, CheckoutConfirmationSchema } from './apiClient';
+
+import { calculateAmountAndCredits, IMAGE_CREDIT_COST } from '../../shared/economy';
 
 const API_BASE = '/api';
 
@@ -16,15 +18,22 @@ export async function fetchCredits(anonId: string, email?: string): Promise<Cred
 export async function createCheckoutSession(req: CheckoutSessionRequest & { embedded?: boolean }): Promise<CheckoutSessionResponse> {
   return request(`${API_BASE}/create-checkout-session`, CheckoutSessionResponseSchema, {
     method: 'POST',
-    body: req,
+    body: { ...req, requestId: req.requestId || crypto.randomUUID() },
+    retryNetwork: true,
+  });
+}
+
+export async function confirmCheckout(sessionId: string, anonId: string, email?: string, signal?: AbortSignal) {
+  return request(`${API_BASE}/checkout-status`, CheckoutConfirmationSchema, {
+    method: 'POST', body: { sessionId, anonId, email }, signal, retryNetwork: true,
   });
 }
 
 // Consume one credit via backend; returns remaining credits
-export async function consumeCreditAPI(anonId: string, email?: string, amount?: number): Promise<{ remaining: number }> {
+export async function consumeCreditAPI(anonId: string, email?: string, amount: number = IMAGE_CREDIT_COST): Promise<{ remaining: number }> {
   const resp = await request(`${API_BASE}/consume-credit`, ConsumeCreditSchema, {
     method: 'POST',
-    body: { anonId, email, amount },
+    body: { anonId, email, amount, requestId: crypto.randomUUID() },
   });
   if (resp.ok === false || typeof resp.remaining !== 'number') {
     throw new Error(resp.error || 'Failed to consume credit');
@@ -38,37 +47,15 @@ export function getOrCreateAnonymousId(): string {
   let anonId = localStorage.getItem(key);
   
   if (!anonId) {
-    anonId = `anon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    anonId = `anon_${crypto.randomUUID()}`;
     localStorage.setItem(key, anonId);
   }
   
   return anonId;
 }
 
-// Price configuration (should match backend)
-export const PRICE_CONFIG = {
-  USD: { basePrice: 299, baseCredits: 2, additionalCreditPrice: 150 },
-  // RMB: { basePrice: 600, baseCredits: 1, additionalCreditPrice: 600 },
-  RMB: { basePrice: 990, baseCredits: 1, additionalCreditPrice: 990 },
-};
-
+export { PRICE_CONFIG } from '../../shared/economy';
 export function calculatePricing(donatedUnits: number, currency: 'USD' | 'RMB') {
-  const config = PRICE_CONFIG[currency];
-  
-  let totalAmount: number;
-  let totalCredits: number;
-  
-  if (donatedUnits === 1) {
-    totalAmount = config.basePrice;
-    totalCredits = config.baseCredits;
-  } else {
-    totalAmount = config.basePrice + (donatedUnits - 1) * config.additionalCreditPrice;
-    totalCredits = config.baseCredits + (donatedUnits - 1);
-  }
-  
-  return {
-    totalAmount: totalAmount / 100, // Convert to dollars/yuan
-    totalCredits,
-    currency,
-  };
+  const { amount, credits } = calculateAmountAndCredits(donatedUnits, currency);
+  return { totalAmount: amount / 100, totalCredits: credits, currency };
 }

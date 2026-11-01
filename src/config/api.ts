@@ -20,5 +20,5 @@ export const API_CONFIG = {
   ACTIVE_PROVIDER: (import.meta.env.VITE_ACTIVE_PROVIDER as 'openai' | 'deepseek' | 'volcengine' | 'gemini-flash' | 'gemini-pro' | 'gpt5') || 'volcengine',
 
   // Local direct-to-provider mode (only enable when explicitly set)
-  DIRECT_API_MODE: import.meta.env.VITE_DIRECT_API_MODE === 'true',
+  DIRECT_API_MODE: import.meta.env.DEV && import.meta.env.VITE_DIRECT_API_MODE === 'true',
 }; 

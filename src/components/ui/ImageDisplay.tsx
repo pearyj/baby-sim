@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
-import { Box, Paper, Typography, Button } from '@mui/material';
+import { isSamplePortrait } from '../../utils/portraitKind';
+import React, { useRef, useState } from 'react';
+import { Box, Paper, Typography, Button, Alert } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import useGameStore from '../../stores/useGameStore';
 import { PaywallUI } from '../payment/PaywallUI';
 import { usePaymentStore } from '../../stores/usePaymentStore';
+import { generateEndingImage } from '../../services/imageGenerationService';
+import { IMAGE_CREDIT_COST } from '../../../shared/economy';
 
 
 interface ImageDisplayProps {
@@ -68,39 +71,40 @@ export const ImageDisplay: React.FC<ImageDisplayProps> = ({ currentAge }) => {
 const BlurredImageContainer: React.FC<{ currentImage: any }> = ({ currentImage }) => {
   const { t } = useTranslation();
   const [showPaywall, setShowPaywall] = useState(false);
-  const { child, history, unlockedImageAges } = useGameStore();
-  const { credits, consumeCredit } = usePaymentStore(state => ({ credits: state.credits, consumeCredit: state.consumeCredit }));
+  const { child, unlockedImageAges } = useGameStore();
+  const inFlight = useRef(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // 检查整个游戏中点击"我想见他"的次数
-  const clickedGenerateCount = history.filter(entry => entry.imageUrl).length;
   // 判断是否应该显示模糊：第一次点击且年龄≤3岁且未解锁
   const isUnlocked = unlockedImageAges.includes(currentImage.age);
-  const shouldShowBlurred = clickedGenerateCount === 1 && currentImage.age <= 3 && !isUnlocked;
+  const shouldShowBlurred = isSamplePortrait(currentImage) && !isUnlocked;
 
   const handleUnblurClick = async () => {
-    const UNLOCK_COST = 0.15;
-    
-    // Check if user has enough credits
-    if (credits < UNLOCK_COST) {
-      console.log('余额不足，显示充值弹窗', { credits, required: UNLOCK_COST });
+    if (inFlight.current) return;
+    if (usePaymentStore.getState().credits < IMAGE_CREDIT_COST) {
       setShowPaywall(true);
       return;
     }
-    
+    const state = useGameStore.getState();
+    if (!state.player || !state.child) return;
+    inFlight.current = true;
+    setIsGenerating(true);
+    setError(null);
     try {
-      // Consume 0.15 credits
-      const success = await consumeCredit(undefined, UNLOCK_COST);
-      if (success) {
-        console.log('扣费成功，解锁图片');
-        // 更新全局状态中的解锁状态
-        useGameStore.getState().unlockImage(currentImage.age);
-      } else {
-        console.log('扣费失败');
-        setShowPaywall(true);
-      }
-    } catch (err) {
-      console.error('扣费过程中出错:', err);
-      setShowPaywall(true);
+      const result = await generateEndingImage({
+        player: state.player, child: { ...state.child, age: currentImage.age },
+        history: state.history, finance: state.finance, marital: state.marital,
+        isSingleParent: state.isSingleParent, playerDescription: state.playerDescription || '',
+        childDescription: state.childDescription || '', currentQuestion: state.currentQuestion,
+        feedbackText: state.feedbackText, endingSummaryText: state.endingSummaryText,
+      }, currentImage.outcome || '', { size: '1920x640' });
+      if (result.success) useGameStore.getState().unlockImage(currentImage.age);
+      else setShowPaywall(true);
+    } finally {
+      inFlight.current = false;
+      setIsGenerating(false);
     }
   };
 
@@ -139,7 +143,7 @@ const BlurredImageContainer: React.FC<{ currentImage: any }> = ({ currentImage }
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-          }} onClick={handleUnblurClick}>
+          }}>
           <Typography 
             variant="body2" 
             sx={{ 
@@ -150,9 +154,11 @@ const BlurredImageContainer: React.FC<{ currentImage: any }> = ({ currentImage }
               textShadow: '0 1px 3px rgba(0, 0, 0, 0.5)'
             }}
           >
-            {t('messages.blurredImageHint', { defaultValue: '解锁查看清晰图片' })}
+            {t('paywall.samplePortrait')}
           </Typography>
-          <Button 
+          <Button
+            onClick={handleUnblurClick}
+            disabled={isGenerating}
             variant="contained"
             size="small"
             sx={{
@@ -166,12 +172,13 @@ const BlurredImageContainer: React.FC<{ currentImage: any }> = ({ currentImage }
               px: 1.5,
             }}
           >
-            {t('actions.unlock', { defaultValue: '解锁' })}
+            {t('messages.generateImage', { childName: child?.name || t('game.childName') })}
           </Button>
           </Box>
         )}
       </Box>
       
+      {error && <Alert severity="warning" sx={{ mt: 1 }}>{error}</Alert>}
       <PaywallUI
         open={showPaywall}
         onClose={() => {
@@ -180,22 +187,8 @@ const BlurredImageContainer: React.FC<{ currentImage: any }> = ({ currentImage }
         childName={child?.name || 'Child'}
         mode="image"
         onCreditsGained={async () => {
-          console.log('查询到积分，但不自动关闭弹窗');
-          // 移除 setShowPaywall(false); 让用户手动关闭弹窗
-          
-          // 充值成功后自动执行解锁逻辑（只需要去掉模糊效果）
-          try {
-            const UNLOCK_COST = 0.15;
-            const success = await consumeCredit(undefined, UNLOCK_COST);
-            if (success) {
-              console.log('自动扣费成功，解锁图片');
-              useGameStore.getState().unlockImage(currentImage.age);
-            } else {
-              console.error('扣费失败');
-            }
-          } catch (err) {
-            console.error('扣费过程中出错:', err);
-          }
+          setShowPaywall(false);
+          await handleUnblurClick();
         }}
       />
     </>

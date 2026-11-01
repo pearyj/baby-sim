@@ -1,11 +1,17 @@
 import { z } from 'zod';
 
-// Base client with JSON parsing, error normalization, and retry (simple one-shot retry on network error)
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+// Retrying a mutation requires an explicit, server-enforced idempotency key.
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   body?: unknown;
   signal?: AbortSignal;
+  retryNetwork?: boolean;
 }
 
 export async function request<TSchema extends z.ZodTypeAny>(
@@ -13,7 +19,7 @@ export async function request<TSchema extends z.ZodTypeAny>(
   schema: TSchema,
   options: RequestOptions = {}
 ): Promise<z.infer<TSchema>> {
-  const { method = 'GET', headers, body, signal } = options;
+  const { method = 'GET', headers, body, signal, retryNetwork = method === 'GET' } = options;
 
   const finalHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -30,17 +36,18 @@ export async function request<TSchema extends z.ZodTypeAny>(
 
     const text = await res.text();
     if (!res.ok) {
-      // Best-effort JSON extraction
-      let json: any = undefined;
-      try { json = JSON.parse(text); } catch (_) {}
-      const message = json?.error || json?.message || res.statusText || 'Request failed';
-      throw new Error(message);
+      let message = res.statusText || 'Request failed';
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string') message = parsed.error;
+      } catch { /* An HTML error page must not replace the status code. */ }
+      throw new ApiError(res.status, message);
     }
 
     let json: unknown;
     try {
       json = text ? JSON.parse(text) : {};
-    } catch (e) {
+    } catch {
       throw new Error('Invalid JSON response');
     }
 
@@ -54,8 +61,8 @@ export async function request<TSchema extends z.ZodTypeAny>(
   // Simple retry on network failure once
   try {
     return await makeFetch();
-  } catch (err: any) {
-    if (err?.name === 'TypeError') {
+  } catch (err) {
+    if (retryNetwork && !signal?.aborted && err instanceof TypeError) {
       return await makeFetch();
     }
     throw err;
@@ -87,3 +94,9 @@ export const CheckoutSessionResponseSchema = z.object({
 export type CheckoutSessionResponseDTO = z.infer<typeof CheckoutSessionResponseSchema>;
 
 
+
+export const CheckoutConfirmationSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('paid'), creditsAdded: z.number().positive(), remainingCredits: z.number().nonnegative() }),
+  z.object({ status: z.enum(['open', 'processing', 'expired']) }),
+]);
+export type CheckoutConfirmation = z.infer<typeof CheckoutConfirmationSchema>;

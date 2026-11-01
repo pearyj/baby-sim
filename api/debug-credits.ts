@@ -7,6 +7,9 @@ import { applyCors, handlePreflight } from './_utils';
  * 调试积分查询问题 - 显示详细的查询信息
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (process.env.NODE_ENV !== 'development' || process.env.VERCEL_ENV === 'production') {
+    return res.status(404).json({ error: 'not_found' });
+  }
   if (handlePreflight(req, res)) return;
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
   applyCors(req, res);
@@ -15,7 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // 确定表名
   const env = process.env.VERCEL_ENV || 'development';
-  const TABLE = process.env.CREDITS_TABLE || ((env === 'production' || env === 'preview') ? 'credits' : 'credits_shadow');
+  const TABLE = process.env.CREDITS_TABLE || ((env === 'production') ? 'credits' : 'credits_shadow');
 
   const debug = {
     env,

@@ -4,6 +4,7 @@ import { supabaseAdmin } from './supabaseAdmin';
 // Simple health-check endpoint to verify Supabase connectivity & table visibility
 // GET /api/supabase-health
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (process.env.NODE_ENV !== 'development' && process.env.VERCEL_ENV !== 'development') return res.status(404).json({ error: 'Not found' });
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   console.log('🏥 Supabase health check initiated');
@@ -26,8 +27,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     console.log('✅ Supabase health check passed:', { table, count });
     return res.status(200).json({ ok: true, table, rowCount: typeof count === 'number' ? count : null });
-  } catch (err: any) {
-    console.error('❌ Supabase health check exception:', err.message || err);
-    return res.status(500).json({ ok: false, error: err.message || 'unknown_error' });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'unknown_error';
+    console.error('❌ Supabase health check exception:', message);
+    return res.status(500).json({ ok: false, error: message });
   }
 } 

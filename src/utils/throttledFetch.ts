@@ -1,90 +1,43 @@
-import { sleep } from './sleep';
-import logger from './logger';
-
-// Ensures only one live request to the protected endpoint is in-flight per browser tab.
-let requestInFlight = false;
-
-/**
- * Fetch wrapper that (a) serialises concurrent calls so only one request
- * is active at a time and (b) retries HTTP 429 responses with exponential
- * back-off (plus random jitter).
- *
- * The wrapper is intentionally simple and generic so it can be re-used for
- * any endpoint that needs this protection (currently /api/doubao).
- *
- * @param input   Same as the first argument to window.fetch
- * @param init    Same as the second argument to window.fetch
- * @param maxRetries   How many times to retry after a 429. Default = 3.
- */
-export const throttledFetch = async (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-  maxRetries = 3
-): Promise<Response> => {
-  let attempt = 0;
-
-  while (true) {
-    // ── SERIALISE ──────────────────────────────────────────────
-    // Wait until any previous request has finished.
-    while (requestInFlight) {
-      await sleep(100); // small poll interval
-    }
-
-    // Mark this request as "in-flight" so others will queue up.
-    requestInFlight = true;
-
-    try {
-      const response = await fetch(input, init);
-
-      // No throttling response → return immediately.
-      if (response.status !== 429) {
-        return response;
-      }
-
-      // Handle HTTP 429 Too Many Requests
-      if (attempt >= maxRetries - 1) {
-        // Exhausted retries – return the 429 response so caller can decide.
-        logger.warn(`Exceeded retry limit (${maxRetries}) after HTTP 429.`);
-        return response;
-      }
-
-      // Prefer the server's Retry-After hint when present. Supports both
-      // delta-seconds (RFC 7231 §7.1.3) and HTTP-date forms.
-      let backoff: number | null = null;
-      const retryAfter = response.headers.get('Retry-After');
-      if (retryAfter) {
-        const asSeconds = Number(retryAfter);
-        if (Number.isFinite(asSeconds)) {
-          backoff = asSeconds * 1000;
-        } else {
-          const asDate = Date.parse(retryAfter);
-          if (!Number.isNaN(asDate)) {
-            backoff = Math.max(0, asDate - Date.now());
-          }
-        }
-      }
-
-      // Fall back to exponential back-off with jitter starting at 3s
-      // (3s, 9s, 27s) — upstream provider rate-limit windows rarely refill
-      // in under a few seconds.
-      if (backoff === null) {
-        backoff = Math.pow(3, attempt + 1) * 1000 + Math.random() * 500;
-      }
-      attempt += 1;
-
-      logger.warn(
-        `HTTP 429 received – retrying in ${Math.round(backoff)} ms (attempt ${attempt}/${maxRetries})...`
-      );
-
-      // Allow queued calls to proceed while we back-off
-      requestInFlight = false;
-      await sleep(backoff);
-      continue; // Try again.
-    } finally {
-      // Only clear the flag if *this* try actually put it.
-      if (requestInFlight) {
-        requestInFlight = false;
-      }
-    }
+// Queue request starts without polling. Response bodies remain owned by callers.
+let queue = Promise.resolve();
+function aborted(signal?: AbortSignal | null) { signal?.throwIfAborted(); }
+function wait(promise: Promise<void>, signal?: AbortSignal | null) {
+  if (!signal) return promise;
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    if (signal.aborted) abort();
+  });
+}
+async function acquire(signal?: AbortSignal | null) {
+  aborted(signal);
+  const previous = queue;
+  let release = () => {};
+  queue = new Promise<void>(resolve => { release = resolve; });
+  try { await wait(previous, signal); aborted(signal); }
+  catch (error) { void previous.then(release); throw error; }
+  return release;
+}
+function delay(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve, reject) => {
+    aborted(signal);
+    const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+export const throttledFetch = async (input: RequestInfo | URL, init?: RequestInit, maxAttempts = 3): Promise<Response> => {
+  for (let attempt = 0; ; attempt++) {
+    const release = await acquire(init?.signal);
+    let response: Response;
+    try { response = await fetch(input, init); } finally { release(); }
+    if (response.status !== 429 || attempt >= maxAttempts - 1) return response;
+    const hint = response.headers.get('Retry-After');
+    let backoff = hint ? Number(hint) * 1000 : NaN;
+    if (!Number.isFinite(backoff) && hint) backoff = Date.parse(hint) - Date.now();
+    if (!Number.isFinite(backoff)) backoff = 1000 * 3 ** (attempt + 1) + Math.random() * 500;
+    await response.body?.cancel();
+    await delay(Math.max(0, Math.min(10_000, backoff)), init?.signal);
   }
-}; 
+};
