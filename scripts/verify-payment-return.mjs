@@ -73,7 +73,6 @@ async function embeddedCheckout() {
   await page.getByLabel('Paywall Test', { exact: true }).check();
   await page.getByRole('button', { name: /See Emma in a photo/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('input[type="email"]').fill('player@example.test');
   await dialog.getByRole('button', { name: /Buy credits.*2.99/ }).click();
   await page.getByRole('button', { name: 'Finish test payment' }).waitFor();
   // A Stripe-looking message is not proof of payment, even from an approved origin.
@@ -120,7 +119,6 @@ async function hostedCheckout(complete) {
   await page.getByLabel('Paywall Test', { exact: true }).check();
   await page.getByRole('button', { name: /生成Emma的照片/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('input[type="email"]').fill('player@example.test');
   const [popup] = await Promise.all([context.waitForEvent('page'),
     dialog.getByRole('button', { name: /购买积分.*9\.9/ }).click()]);
   await popup.getByRole('heading', { name: 'Local hosted checkout' }).waitFor();

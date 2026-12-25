@@ -32,7 +32,8 @@ try {
     const button = page.getByRole('button', { name: 'Download as Image', exact: true }).first();
     let size;
     if (fail) {
-      await button.click();
+      // Dispatched directly: the dev-only debug panel can sit over the button.
+      await button.evaluate(element => element.click());
       const copy = JSON.parse(fs.readFileSync('src/i18n/locales/en.json', 'utf8'));
       await page.getByText(copy.messages.downloadError, { exact: true }).waitFor();
       assert.equal(downloads.length, 0);

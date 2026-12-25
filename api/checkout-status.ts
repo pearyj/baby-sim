@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
 import { stripe } from './paymentShared';
 import { CheckoutError, checkoutPurchase, fulfillCheckout } from './checkoutFulfillment';
-import { normalizeEmail, walletOwner } from './walletAuth';
+import { walletOwner } from './walletAuth';
 import { walletBalance } from './generationBilling';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -21,7 +21,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try { owner = walletOwner(req); } catch { throw new CheckoutError(401, 'wallet_auth_required'); }
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const purchase = checkoutPurchase(session);
-    const ownsCheckout = purchase && (owner.type === 'anon_id' ? owner.value === purchase.anonId : owner.value === normalizeEmail(purchase.email || ''));
+    // The buyer may verify a different email between paying and confirming, so the
+    // private anonymous ID that started the checkout always proves ownership.
+    const ownsCheckout = purchase && (req.body?.anonId === purchase.anonId || (owner.type === 'email' && owner.value === purchase.email));
     if (!ownsCheckout) throw new CheckoutError(404, 'checkout_not_found');
     if (session.payment_status === 'paid') {
       const result = await fulfillCheckout(session);

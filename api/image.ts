@@ -1,9 +1,14 @@
+import net from 'node:net';
 import { createGenerationTelemetry } from './generationTelemetry';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
+import { imageModel } from './models';
 import { supabaseAdmin } from './supabaseAdmin';
 import { BillingError, reserveGeneration, finishGeneration, walletBalance } from './generationBilling';
 import { IMAGE_CREDIT_COST } from '../shared/economy';
+
+// Node abandons each address after 250ms by default; the Beijing Ark host can take longer.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 
 export const config = { maxDuration: 120 };
 
@@ -20,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const apiKey = process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'image_service_unavailable' });
   const finalSize = ['1024x1024', '1920x640'].includes(size) ? size : '1024x1024';
-  const model = process.env.VOLCENGINE_IMAGE_MODEL || 'doubao-seedream-5-0-flash-260915';
+  const model = imageModel();
   let job: Awaited<ReturnType<typeof reserveGeneration>> | undefined;
   let settled = false;
   const telemetry = createGenerationTelemetry('image', model);

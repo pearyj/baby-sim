@@ -1,4 +1,7 @@
 {
+  "crons": [
+    { "path": "/api/health-models", "schedule": "17 1 * * *" }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

@@ -7,6 +7,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import './helpers/api-env';
 import statusHandler from '../api/checkout-status';
 import createHandler from '../api/create-checkout-session';
+import { checkoutPurchase } from '../api/checkoutFulfillment';
 import { stripe } from '../api/paymentShared';
 import { supabaseAdmin } from '../api/supabaseAdmin';
 
@@ -109,6 +110,22 @@ test('checkout confirmation and fulfillment', async t => {
     assert.equal(created[0].config.customer_email, 'owner@example.test');
     const item = (created[0].config.line_items as { price_data: { unit_amount: number } }[])[0];
     assert.equal(item.price_data.unit_amount, 299);
+  });
+  await t.test('paying needs no email, and a mistyped one is still rejected', async () => {
+    const request = { anonId: owner, lang: 'en', donatedUnits: 1 };
+    assert.equal((await call(createHandler, request)).status, 200);
+    assert.equal(created.at(-1)!.config.customer_email, undefined);
+    assert.equal((created.at(-1)!.config.metadata as Record<string, unknown>).email, '');
+    assert.equal((await call(createHandler, { ...request, email: '' })).status, 200);
+    assert.equal((await call(createHandler, { ...request, email: 'not-an-email' })).status, 400);
+  });
+  await t.test('the email typed into Stripe is stored for recovery, never replacing one we already had', async () => {
+    const base = { ...session, status: 'complete', payment_status: 'paid', amount_total: 299 };
+    const metadata = { ...base.metadata, email: '' };
+    const stripeSession = (value: unknown) => value as Parameters<typeof checkoutPurchase>[0];
+    assert.equal(checkoutPurchase(stripeSession({ ...base, metadata, customer_details: { email: ' Buyer@Example.test ' } }))!.email, 'buyer@example.test');
+    assert.equal(checkoutPurchase(stripeSession({ ...base, metadata, customer_details: null }))!.email, null);
+    assert.equal(checkoutPurchase(stripeSession({ ...base, customer_details: { email: 'other@example.test' } }))!.email, 'owner@example.test');
   });
   await t.test('invalid input cannot call Stripe and untrusted origins cannot set a redirect', async () => {
     const before = created.length;

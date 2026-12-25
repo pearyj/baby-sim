@@ -220,7 +220,11 @@
     "summaryRetry": "結末を読み込めませんでした。物語は保存されています。「続ける」でもう一度お試しください。",
     "childJourneyTitle": "{{childName}}の成長の物語",
     "familyBeginning": "物語のはじまり",
-    "creatingPersonalizedPhoto": "あなたの物語のオリジナル写真を作成しています…"
+    "creatingPersonalizedPhoto": "あなたの物語のオリジナル写真を作成しています…",
+    "portraitOfferTitle": "18歳になった{{childName}}を見てみましょう",
+    "portraitOfferPrice": "オリジナルAIポートレート、写真{{count}}枚で{{price}}から",
+    "portraitOfferCredits": "あなたが歩んだ物語をもとにしたオリジナルAIポートレート",
+    "chooseArtStyle": "アートスタイルを選ぶ（任意）"
   },
   "share": {
     "title": "ベビーシミュレーターで{{childName}}を18歳まで育てました！",
@@ -258,7 +262,8 @@
     "parentGenderRandom": "ランダム",
     "parentGenderMom": "ママ",
     "parentGenderDad": "パパ",
-    "parentGenderNonBinary": "ノンバイナリー"
+    "parentGenderNonBinary": "ノンバイナリー",
+    "quickPickTitle": "迷ったら、ここから始めてみましょう："
   },
   "intro": {
     "birthStory": "3億の精子と数十の卵胞の激しい競争の後、長く困難な10ヶ月の妊娠を経て、あなたの赤ちゃんがついに世界に来ることを決意し、最も甘くも最も痛ましい体験であなたに挑戦する準備ができました！",
@@ -316,7 +321,7 @@
     "imageCreditUnitHint": "0.15クレジットで画像を1枚生成できます",
     "getCredits_plural": "{{count}}クレジットを獲得",
     "creditsLabel": "クレジット",
-    "paymentSecure": "Stripeによる安全な決済。別の端末ではメール認証でクレジットを復元できます。",
+    "paymentSecure": "Stripeによる安全な決済です。",
     "paymenttestnotice": "現在テスト中で無料でクレジットを提供しているため、クレジットカード番号として4242424242424242を入力してください。実際のカードから請求されることなくクレジットを受け取れます。",
     "cancel": "キャンセル",
     "continueAndPay": "続行して支払う",
@@ -330,11 +335,13 @@
     "noCreditsFound": "クレジットが見つかりません。クレジットを獲得するために寄付してください。",
     "checkCreditsFailed": "クレジットの確認に失敗しました",
     "emailReceiptCopy": "領収書の受け取りとクレジットの復元に使います。",
-    "emailAgreement": "メールアドレスを共有することにより、プライバシーポリシーと利用規約に同意します。",
+    "emailAgreement": "続行すると、プライバシーポリシーと利用規約に同意したことになります。",
     "emailPrivacyNotice": "プライバシー通知 – メールアドレスを提供することにより、BabySimがプライバシーポリシーに従って分析と製品改善のためだけにゲームプレイ活動にリンクすることに同意します。このデータはいつでもリンクを解除または削除できます。",
     "postPaymentReminder": "決済後にページが更新されない場合は、同じブラウザでこのウェブサイトに戻ると、クレジットが自動的に読み込まれます。決済に問題が発生した場合は、dev@babysim.funまでメールしてください。",
     "premiumAccessWarning": "プレミアムストーリーはAIの回答1回につき0.05クレジットです。生成失敗時は返金されます。通常のストーリーは無料です。",
-    "premiumResponseCount": "プレミアム回答{{count}}回"
+    "premiumResponseCount": "プレミアム回答{{count}}回",
+    "restoreToggle": "購入済みのクレジットを復元する",
+    "restoreHint": "お支払い時のメールアドレスを入力してください。確認コードをお送りします。"
   },
   "gameStyle": {
     "realistic": "リアリスティック",
@@ -406,5 +413,14 @@
     "continuePlaying": "ゲームに戻る",
     "recentPayment": "最近の支払いを確認",
     "checkoutFailed": "決済画面を開けませんでした。もう一度お試しください。"
+  },
+  "emailCapture": {
+    "title": "新しい物語のお知らせを受け取る",
+    "body": "メールアドレスを登録すると、新しいシナリオの追加をお知らせします。",
+    "submit": "お知らせを受け取る",
+    "dismiss": "今はしない",
+    "label": "メールアドレス",
+    "invalid": "有効なメールアドレスを入力してください。",
+    "failed": "エラーが発生しました。もう一度お試しください。"
   }
 }

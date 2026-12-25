@@ -17,6 +17,8 @@ import { generateEndingImage, prepareEndingImagePrompt, type ImageGenerationOpti
 import type { GameState } from '../types/game';
 import { usePaymentStore } from '../stores/usePaymentStore';
 import { logEvent, updateSessionFlags } from '../services/eventLogger';
+import { calculatePricing } from '../services/paymentService';
+import { currencyForLanguage, imageCountForCredits } from '../../shared/economy';
 // useGameStore import removed - image storage now handled in imageGenerationService
 
 // Security: Maximum length for art style input to prevent jailbreaking (language-specific)
@@ -41,6 +43,7 @@ interface AIImageGeneratorProps {
 }
 
 const GenerateImageContainer = styled(Box)(({ theme }) => ({
+  marginBottom: theme.spacing(3),
   marginTop: theme.spacing(3),
   padding: theme.spacing(3),
   backgroundColor: 'rgba(255, 255, 255, 0.6)',
@@ -132,6 +135,9 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
   const preparedPromptRef = useRef<string | null>(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [showArtStyle, setShowArtStyle] = useState(false);
+  const currency = currencyForLanguage(i18n.language);
+  const starterPack = calculatePricing(1, currency);
 
   // Get current language from i18n
   const currentLanguage = i18n.language;
@@ -275,6 +281,14 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
     finally { generationInFlight.current = false; }
   };
 
+  // The player asked for this portrait and then paid for it: finish the job
+  // instead of making them find the button again.
+  const generateRef = useRef(handleGenerateImage);
+  generateRef.current = handleGenerateImage;
+  useEffect(() => {
+    if (isLocked && hasCredits) void generateRef.current();
+  }, [isLocked, hasCredits]);
+
   const handleRetry = () => {
     setError(null);
     setGeneratedImage(null);
@@ -285,30 +299,16 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
     <Box className={className}>
       {!generatedImage && !isGenerating && !isPreparing && !isLocked && (
         <GenerateImageContainer>
-          <Box sx={{ mb: 2 }}>
-            <AutoAwesome sx={{ fontSize: 40, color: '#8D6E63', mb: 1 }} />
-            <Typography variant="h6" sx={{ 
-              color: '#5D4037', 
-              fontWeight: 600,
-              mb: 2 
-            }}>
-              {t('messages.imageGenerationOptional')}
-            </Typography>
-          </Box>
-          
-          <TextField
-            fullWidth
-            variant="outlined"
-            placeholder={t('messages.artStylePlaceholder', { defaultValue: 'Watercolor' }) as string}
-            value={artStyleInput}
-            onChange={handleArtStyleChange}
-            inputProps={{ 
-              maxLength: getMaxArtStyleLength(currentLanguage),
-              'aria-label': 'Art style input'
-            }}
-            helperText={`${artStyleInput.length}/${getMaxArtStyleLength(currentLanguage)} characters`}
-            sx={{ marginBottom: 2 }}
-          />
+          <AutoAwesome sx={{ fontSize: 40, color: '#8D6E63', mb: 1 }} />
+          <Typography variant="h6" sx={{ color: '#5D4037', fontWeight: 600, mb: 0.5 }}>
+            {t('messages.portraitOfferTitle', { childName: gameState.child.name })}
+          </Typography>
+          <Typography variant="body2" sx={{ color: '#5D4037', mb: 2 }}>
+            {hasCredits ? t('messages.portraitOfferCredits') : t('messages.portraitOfferPrice', {
+              price: currency === 'USD' ? `$${starterPack.totalAmount.toFixed(2)}` : `¥${starterPack.totalAmount.toFixed(1)}`,
+              count: imageCountForCredits(starterPack.totalCredits),
+            })}
+          </Typography>
 
           {isCheckingCredits ? (
             <GenerateButton disabled startIcon={<CircularProgress size={20} />}>
@@ -327,6 +327,26 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
               }
             </GenerateButton>
           )}
+          <Box sx={{ mt: 1 }}>
+            <Button size="small" variant="text" aria-expanded={showArtStyle} onClick={() => setShowArtStyle(value => !value)}
+              sx={{ textTransform: 'none', color: '#5D4037', fontSize: '0.8rem' }}>
+              {t('messages.chooseArtStyle')}
+            </Button>
+          </Box>
+          {showArtStyle && <TextField
+            fullWidth
+            size="small"
+            variant="outlined"
+            placeholder={t('messages.artStylePlaceholder', { defaultValue: 'Watercolor' }) as string}
+            value={artStyleInput}
+            onChange={handleArtStyleChange}
+            inputProps={{
+              maxLength: getMaxArtStyleLength(currentLanguage),
+              'aria-label': t('messages.chooseArtStyle'),
+            }}
+            helperText={`${artStyleInput.length}/${getMaxArtStyleLength(currentLanguage)}`}
+            sx={{ mt: 1 }}
+          />}
         </GenerateImageContainer>
       )}
 
@@ -373,7 +393,7 @@ export const AIImageGenerator: React.FC<AIImageGeneratorProps> = ({
             <Button
               size="small"
               variant="text"
-              onClick={() => setIsLocked(false)}
+              onClick={() => { setIsLocked(false); setShowArtStyle(true); }}
               sx={{ textTransform: 'none', color: '#8D6E63', fontSize: '0.8rem' }}
             >
               {t('messages.changeArtStyle', { defaultValue: 'Change art style' })}

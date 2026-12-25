@@ -226,7 +226,11 @@
     "summaryRetry": "结局暂时未能加载，你的故事已保存。点击继续重试。",
     "childJourneyTitle": "{{childName}}的成长故事",
     "familyBeginning": "故事的起点",
-    "creatingPersonalizedPhoto": "正在为您的故事生成专属照片……"
+    "creatingPersonalizedPhoto": "正在为您的故事生成专属照片……",
+    "portraitOfferTitle": "看看18岁的{{childName}}长什么样",
+    "portraitOfferPrice": "专属 AI 肖像，{{price}} 起，可生成 {{count}} 张照片",
+    "portraitOfferCredits": "根据你刚刚经历的故事生成专属 AI 肖像",
+    "chooseArtStyle": "选择画风（可选）"
   },
   "share": {
     "title": "我在《养娃模拟器》把{{childName}}养到18岁啦！",
@@ -264,7 +268,8 @@
     "parentGenderRandom": "随机",
     "parentGenderMom": "妈妈",
     "parentGenderDad": "爸爸",
-    "parentGenderNonBinary": "其他家长"
+    "parentGenderNonBinary": "其他家长",
+    "quickPickTitle": "没有灵感？试试这些开局："
   },
   "intro": {
     "birthStory": "经过3亿个精子的激烈角逐，数十个卵泡中的艰难竞争，再加上漫长而艰辛的十月怀胎，你家娃终于决定降临人间，准备向你发起最甜蜜又最痛苦的挑战了！",
@@ -321,7 +326,7 @@
     "getCredits": "获得 {{count}} 个积分",
     "imageCreditUnitHint": "0.15积分可以生成1张图片",
     "creditsLabel": "积分",
-    "paymentSecure": "通过 Stripe 安全支付。在其他设备上验证邮箱即可找回积分。",
+    "paymentSecure": "通过 Stripe 安全支付。",
     "paymenttestnotice": "支付功能测试中，请直接点击继续支付宝扫码按照指示进行，无需真实付费。",
     "cancel": "取消",
     "continueAndPay": "继续支付",
@@ -333,12 +338,14 @@
     "noCreditsFound": "没有找到积分，请捐赠以获得积分。",
     "checkCreditsFailed": "查询积分失败",
     "emailReceiptCopy": "用于接收收据及找回积分。",
-    "emailAgreement": "输入邮箱即代表您同意我们的隐私政策和服务条款。",
+    "emailAgreement": "继续即表示您同意我们的隐私政策和服务条款。",
     "emailPrivacyNotice": "隐私声明 – 通过提供您的邮箱，您同意BabySim可能将其与您的游戏活动关联，仅用于分析和产品改进，符合我们的隐私政策。您可以随时取消关联或删除此数据。",
     "postPaymentReminder": "如果支付完成后页面没有刷新，请使用同一浏览器返回此网站，积分应会自动加载。如遇支付问题，请发送邮件至 dev@babysim.fun。",
     "premiumAccessWarning": "高级故事每次AI回复消耗0.05积分，生成失败会退还积分。普通故事免费。",
     "premiumResponseCount": "{{count}} 次高级回复",
-    "creditsFound_llm_plural": "您有 {{count}} 积分，可以继续高级故事。"
+    "creditsFound_llm_plural": "您有 {{count}} 积分，可以继续高级故事。",
+    "restoreToggle": "已经购买过积分？点此找回",
+    "restoreHint": "请输入付款时使用的邮箱，我们会发送验证码确认。"
   },
   "emailVerification": {
     "title": "邮箱验证",
@@ -417,5 +424,14 @@
     "continuePlaying": "继续游戏",
     "recentPayment": "查询最近一次支付",
     "checkoutFailed": "支付页面无法打开，请重试。"
+  },
+  "emailCapture": {
+    "title": "第一时间了解新故事",
+    "body": "留下邮箱，有新的剧本时我们会告诉你。",
+    "submit": "通知我",
+    "dismiss": "不用了",
+    "label": "邮箱地址",
+    "invalid": "请输入有效的邮箱地址。",
+    "failed": "出了点问题，请重试。"
   }
 }

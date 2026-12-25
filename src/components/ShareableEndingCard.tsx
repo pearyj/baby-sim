@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   CardContent,
@@ -113,6 +113,12 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
   const exporting = useRef(false);
+  // Players arrive scrolled to the last choice; show them the finale from its title.
+  useEffect(() => {
+    const card = cardRef.current;
+    const headerSpace = 72; // The fixed header would otherwise cover the title.
+    if (card) window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - headerSpace, behavior: 'instant' });
+  }, []);
   const [generatedImageResult, setGeneratedImageResult] = useState<ImageGenerationResult | null>(() => {
     const state = useGameStore.getState();
     const image = state.child?.name === childName ? [...state.generatedImages].reverse().find(image => image.age === 18 && image.imageUrl) : undefined;
@@ -298,7 +304,7 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
           </Tooltip>
         </ActionButtonsContainer>
 
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: 4, pt: { xs: 8, sm: 4 } }}>
           <Typography variant="h4" sx={{ 
             textAlign: 'center', 
             mb: 3, 
@@ -314,75 +320,10 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
               label={t('messages.childGrownUp', { childName })}
               color="primary"
               variant="outlined"
-              sx={{ fontSize: '1rem', py: 1 }}
+              sx={{ fontSize: '1rem', height: 'auto', py: 0.5, '& .MuiChip-label': { whiteSpace: 'normal' } }}
             />
           </Box>
           
-          {/* Background Information */}
-          {(playerDescription || childDescription) && (
-            <Box sx={{ mb: 4, p: 3, backgroundColor: 'rgba(255, 255, 255, 0.5)', borderRadius: 2, backdropFilter: 'blur(10px)' }}>
-              <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>{t('messages.familyBeginning')}</Typography>
-              {playerDescription && (
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="body1" sx={{ 
-                    lineHeight: 1.7,
-                    color: '#5D4037',
-                    textAlign: 'left'
-                  }}>
-                    {playerDescription}
-                  </Typography>
-                </Box>
-              )}
-              
-              {childDescription && (
-                <Box>
-                  <Typography variant="body1" sx={{ 
-                    lineHeight: 1.7,
-                    color: '#5D4037',
-                    textAlign: 'left'
-                  }}>
-                    {childDescription}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-          )}
-          
-          <Box sx={{ 
-            mb: 4, 
-            p: 3, 
-            backgroundColor: 'rgba(255, 255, 255, 0.5)', 
-            borderRadius: 2, 
-            backdropFilter: 'blur(10px)',
-            '& *': {
-              color: '#5D4037 !important',
-              textAlign: 'left !important',
-            },
-            '& h1, & h2, & h3, & h4, & h5, & h6': {
-              color: '#5D4037 !important',
-              marginTop: '1rem',
-              marginBottom: '0.5rem',
-              textAlign: 'left !important',
-            },
-            '& p': {
-              color: '#5D4037 !important',
-              marginBottom: '1rem',
-              textAlign: 'left !important',
-            },
-            '& strong': {
-              color: '#3E2723 !important',
-              fontWeight: 'bold',
-            },
-            '& em': {
-              color: '#5D4037 !important',
-              fontStyle: 'italic',
-            },
-          }}>
-            <Typography variant="body1" component="div" sx={{ lineHeight: 1.7, color: '#5D4037', textAlign: 'left' }}>
-              <ReactMarkdown>{cleanEndingSummaryForDisplay(endingSummaryText || t('messages.endingComplete'))}</ReactMarkdown>
-            </Typography>
-          </Box>
-
           {/* Generated AI Image - Show in both view and export if available */}
           {generatedImageResult && generatedImageResult.success && (
             <Box sx={{ 
@@ -455,8 +396,73 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
             </PaywallGate>
           )}
 
-          {/* Free email capture — builds a retargeting list from free users */}
-          <EndingEmailCapture childName={childName} />
+          <Box sx={{ 
+            mb: 4, 
+            p: 3, 
+            backgroundColor: 'rgba(255, 255, 255, 0.5)', 
+            borderRadius: 2, 
+            backdropFilter: 'blur(10px)',
+            '& *': {
+              color: '#5D4037 !important',
+              textAlign: 'left !important',
+            },
+            '& h1, & h2, & h3, & h4, & h5, & h6': {
+              color: '#5D4037 !important',
+              marginTop: '1rem',
+              marginBottom: '0.5rem',
+              textAlign: 'left !important',
+            },
+            '& p': {
+              color: '#5D4037 !important',
+              marginBottom: '1rem',
+              textAlign: 'left !important',
+            },
+            '& strong': {
+              color: '#3E2723 !important',
+              fontWeight: 'bold',
+            },
+            '& em': {
+              color: '#5D4037 !important',
+              fontStyle: 'italic',
+            },
+          }}>
+            <Typography variant="body1" component="div" sx={{ lineHeight: 1.7, color: '#5D4037', textAlign: 'left' }}>
+              <ReactMarkdown>{cleanEndingSummaryForDisplay(endingSummaryText || t('messages.endingComplete'))}</ReactMarkdown>
+            </Typography>
+          </Box>
+
+          {/* Background Information */}
+          {(playerDescription || childDescription) && (
+            <Box sx={{ mb: 4, p: 3, backgroundColor: 'rgba(255, 255, 255, 0.5)', borderRadius: 2, backdropFilter: 'blur(10px)' }}>
+              <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>{t('messages.familyBeginning')}</Typography>
+              {playerDescription && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="body1" sx={{ 
+                    lineHeight: 1.7,
+                    color: '#5D4037',
+                    textAlign: 'left'
+                  }}>
+                    {playerDescription}
+                  </Typography>
+                </Box>
+              )}
+              
+              {childDescription && (
+                <Box>
+                  <Typography variant="body1" sx={{ 
+                    lineHeight: 1.7,
+                    color: '#5D4037',
+                    textAlign: 'left'
+                  }}>
+                    {childDescription}
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+          )}
+          
+          {/* Optional sign-up for news about new scenarios */}
+          <EndingEmailCapture />
 
           <PromotionText className="show-in-export-only" sx={{ display: 'none' }}>
             {t('messages.sharePromotionText')}

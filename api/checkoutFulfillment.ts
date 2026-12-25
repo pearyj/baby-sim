@@ -25,8 +25,10 @@ export function checkoutPurchase(session: Stripe.Checkout.Session) {
   if (creditCount !== expected.credits || session.amount_total !== expected.amount || session.currency !== (currency === 'USD' ? 'usd' : 'cny')) {
     throw new CheckoutError(400, 'checkout_amount_mismatch');
   }
+  // The payment email lets a buyer restore credits on another device after verifying it.
+  const email = metadata.email || session.customer_details?.email;
   return { anonId, currency: priceCurrency, credits: expected.credits, amount: expected.amount,
-    email: metadata.email ? normalizeEmail(metadata.email) : null, kidId: metadata.kidId || null };
+    email: email ? normalizeEmail(email) : null, kidId: metadata.kidId || null };
 }
 
 export async function fulfillCheckout(session: Stripe.Checkout.Session) {

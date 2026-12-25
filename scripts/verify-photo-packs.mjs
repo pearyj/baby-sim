@@ -58,11 +58,12 @@ async function scenario({ paid, mobile, language = 'en', retry = false }) {
     if (language === 'en') {
       await pack.click();
       assert.equal(await pack.getAttribute('aria-pressed'), 'true');
-      await dialog.locator('input[type="email"]').fill('player@example.test');
+      assert.equal(await dialog.locator('input[type="email"]').count(), 0); // No email is needed to pay.
       const checkoutReceived = page.waitForRequest('**/api/create-checkout-session');
       await dialog.getByRole('button', { name: /Buy credits.*\$5\.99/ }).click();
       await checkoutReceived;
       assert.equal(requests.find(request => request.path === '/api/create-checkout-session').body.donatedUnits, 3);
+      assert.equal(requests.find(request => request.path === '/api/create-checkout-session').body.email, undefined);
     }
     assert.equal(requests.filter(request => request.path === '/api/image').length, 0);
     await page.screenshot({ path: `${outputDirectory}/photo-packs-${mobile ? 'mobile' : 'desktop'}-${language}.png`, fullPage: false });

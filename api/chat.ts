@@ -1,13 +1,18 @@
+import net from 'node:net';
 import { createGenerationTelemetry } from './generationTelemetry';
 import { normalizeInitialResponse } from '../src/utils/normalizeGameResponse';
 import { parseGameJson } from '../shared/gameJson';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
+import { ARK_BASE_URL, arkApiKey, fallbackStoryModel, premiumStoryModel, storyModel } from './models';
 import { matchBlockedPattern } from './abuseFilter';
 import { BillingError, reserveGeneration, finishGeneration } from './generationBilling';
 import { PREMIUM_TURN_CREDIT_COST } from '../shared/economy';
 import { prepareChatMessages } from '../shared/chatMessages';
 import { normalizeQuestion } from '../src/utils/normalizeQuestion';
+
+// Node abandons each address after 250ms by default; the Beijing Ark host can take longer.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 
 // Allow up to ~2 minutes so volcengine's server-side queue (X-Ark-Max-Wait-Timeout-Ms,
 // configured to 20s below) plus the actual model response time still fits.
@@ -86,25 +91,25 @@ const getProvider = (providerName: string): ModelProvider => {
     case 'gpt5': // Retain old premium aliases for saved clients.
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        model: process.env.VOLCENGINE_PREMIUM_MODEL || 'doubao-seed-2-1-pro-260915',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
+        model: premiumStoryModel(),
       };
     case 'volcengine':
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
         // Server-owned model selection; callers cannot spend against arbitrary
         // model IDs. Keep reasoning off for short, interactive game turns.
-        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-character-260628',
+        model: storyModel(),
       };
     default:
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-character-260628',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
+        model: storyModel(),
       };
   }
 };
@@ -276,7 +281,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let lastErrorCode: string | undefined;
     const maxAttempts = providerConfig.name === 'volcengine' ? VOLCENGINE_MAX_ATTEMPTS : 1;
     let attempt = 0, fallbackUsed = false;
-    const fallbackModel = process.env.VOLCENGINE_FALLBACK_MODEL || 'doubao-seed-2-1-lite-260915';
+    const fallbackModel = fallbackStoryModel();
 
     while (true) {
       telemetry.attempt();

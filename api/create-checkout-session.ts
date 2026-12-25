@@ -9,7 +9,8 @@ import { siteOrigin } from './siteOrigin';
 
 const checkoutRequest = z.object({
   anonId: z.string().regex(/^anon_[a-zA-Z0-9_-]{12,100}$/),
-  email: z.string().trim().max(254).regex(/^\S+@\S+\.\S+$/).transform(email => email.toLowerCase()),
+  // Stripe collects the email itself; one is only sent when the player already gave it.
+  email: z.union([z.literal(''), z.string().trim().max(254).regex(/^\S+@\S+\.\S+$/).transform(email => email.toLowerCase())]).optional(),
   lang: z.string().max(20).default('en'), donatedUnits: z.number().int().min(1).max(20),
   embedded: z.boolean().default(false), isMobile: z.boolean().default(false),
   isAppleDevice: z.boolean().default(false), kidId: z.string().max(100).optional(),

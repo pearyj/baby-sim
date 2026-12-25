@@ -220,7 +220,11 @@
     "summaryRetry": "No se pudo cargar el final. Tu historia está guardada. Pulsa continuar para intentarlo de nuevo.",
     "childJourneyTitle": "La historia de {{childName}}",
     "familyBeginning": "Donde comenzó tu historia",
-    "creatingPersonalizedPhoto": "Creando una foto personalizada para tu historia…"
+    "creatingPersonalizedPhoto": "Creando una foto personalizada para tu historia…",
+    "portraitOfferTitle": "Mira cómo es {{childName}} a los 18",
+    "portraitOfferPrice": "Retratos personalizados con IA, desde {{price}} por {{count}} fotos",
+    "portraitOfferCredits": "Retrato personalizado con IA basado en la historia que acabas de jugar",
+    "chooseArtStyle": "Elegir un estilo artístico (opcional)"
   },
   "share": {
     "title": "¡He criado a {{childName}} hasta los 18 años en el Simulador de Bebés!",
@@ -258,7 +262,8 @@
     "parentGenderRandom": "Aleatorio",
     "parentGenderMom": "Mamá",
     "parentGenderDad": "Papá",
-    "parentGenderNonBinary": "No binario"
+    "parentGenderNonBinary": "No binario",
+    "quickPickTitle": "¿Sin ideas? Empieza con una de estas:"
   },
   "intro": {
     "birthStory": "Después de una feroz competencia entre 300 millones de espermatozoides y docenas de folículos, más un embarazo largo y arduo de diez meses, ¡tu bebé finalmente ha decidido venir al mundo, listo para desafiarte con la experiencia más dulce pero más dolorosa!",
@@ -317,7 +322,7 @@
     "getCredits": "Obtener {{count}} crédito",
     "getCredits_plural": "Obtener {{count}} créditos",
     "creditsLabel": "Créditos",
-    "paymentSecure": "Pago seguro con Stripe. Recupera tus créditos en otro dispositivo verificando tu correo.",
+    "paymentSecure": "Pago seguro con Stripe.",
     "paymenttestnotice": "Ten en cuenta que como actualmente estamos en pruebas y dando créditos gratis, por favor ingresa 4242424242424242 como número de tarjeta de crédito, y recibirás créditos sin cargar tu tarjeta real.",
     "cancel": "Cancelar",
     "continueAndPay": "Continuar y Pagar",
@@ -332,11 +337,13 @@
     "noCreditsFound": "No se encontraron créditos. Por favor dona para obtener créditos.",
     "checkCreditsFailed": "Error al verificar créditos",
     "emailReceiptCopy": "Para tu recibo y para recuperar tus créditos.",
-    "emailAgreement": "Al compartir tu correo electrónico aceptas nuestra Política de Privacidad y Términos de Servicio.",
+    "emailAgreement": "Al continuar aceptas nuestra Política de Privacidad y los Términos de Servicio.",
     "emailPrivacyNotice": "Aviso de privacidad – Al proporcionar tu correo electrónico aceptas que BabySim puede vincularlo a tu actividad de juego únicamente para análisis y mejora del producto de acuerdo con nuestra Política de Privacidad. Puedes desvincular o eliminar estos datos en cualquier momento.",
     "postPaymentReminder": "Si la página no se actualiza después del pago, puedes regresar a este sitio web en el mismo navegador y tus créditos deberían cargarse automáticamente. Si encuentras algún problema con los pagos, por favor envía un correo a dev@babysim.fun.",
     "premiumAccessWarning": "Las historias prémium cuestan 0,05 créditos por respuesta de IA. Los fallos de generación se reembolsan. Las historias estándar son gratuitas.",
-    "premiumResponseCount": "{{count}} respuestas prémium"
+    "premiumResponseCount": "{{count}} respuestas prémium",
+    "restoreToggle": "¿Ya compraste créditos? Recupéralos",
+    "restoreHint": "Usa el correo con el que pagaste. Te enviaremos un código para confirmarlo."
   },
   "gameStyle": {
     "realistic": "Realista",
@@ -408,5 +415,14 @@
     "continuePlaying": "Seguir jugando",
     "recentPayment": "Comprobar el último pago",
     "checkoutFailed": "No se pudo abrir el pago. Inténtalo de nuevo."
+  },
+  "emailCapture": {
+    "title": "Entérate de las nuevas historias",
+    "body": "Déjanos tu correo y te avisaremos cuando añadamos nuevos escenarios.",
+    "submit": "Avísenme",
+    "dismiss": "No, gracias",
+    "label": "Correo electrónico",
+    "invalid": "Introduce un correo electrónico válido.",
+    "failed": "Algo salió mal. Inténtalo de nuevo."
   }
 }

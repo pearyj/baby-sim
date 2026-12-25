@@ -3,6 +3,7 @@ import logger from '../../utils/logger';
 import i18n from '../../i18n';
 import * as gptService from '../../services/gptServiceUnified';
 import { usePaymentStore } from '../usePaymentStore';
+import { reportGenerationFailure } from '../../services/generationFailure';
 import type { GameState as ApiGameState, HistoryEntry } from '../../types/game';
 
 // Streaming-related actions extracted from the main game store.
@@ -130,6 +131,7 @@ export const createStreamingActions = (
     } catch (err) {
       if (get().child !== child) return;
       logger.error('Error in loadQuestionStreaming function:', err);
+      reportGenerationFailure('question', child.age, err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to load question.';
 
       set((prevState: any) => ({
@@ -307,6 +309,7 @@ export const createStreamingActions = (
     } catch (err) {
       if (get().child !== child || get().currentQuestion !== currentQuestion) return;
       logger.error('Error generating outcome in streaming store:', err);
+      reportGenerationFailure('choice', child.age, err);
       set((previous: any) => ({ ...previous, gamePhase: 'playing', error: i18n.t('messages.choiceRetry'),
         isLoading: false, isStreaming: false, streamingContent: '', streamingType: null,
         showFeedback: false, feedbackText: null, pendingChoice: null }));

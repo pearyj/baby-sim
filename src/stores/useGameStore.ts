@@ -1,5 +1,7 @@
 import { cancelGameRequests } from '../services/gameRequests';
 import { applyChoiceStats } from '../utils/choiceStats';
+import { normalizeQuestion } from '../utils/normalizeQuestion';
+import { reportGenerationFailure } from '../services/generationFailure';
 // ────────────────────────────────────────────────────────────────────────────────
 // |                                   TYPES                                        |
 // ────────────────────────────────────────────────────────────────────────────────
@@ -84,7 +86,7 @@ interface GameStoreState {
   } | null;
 
   // Actions
-  initializeGame: (options?: { specialRequirements?: string; preloadedState?: InitialStateType }) => Promise<void>;
+  initializeGame: (options?: { specialRequirements?: string; preloadedState?: InitialStateType; starterQuestion?: ApiQuestionType }) => Promise<void>;
   startGame: (player: Player, child: Child, playerDescription: string, childDescription: string) => void;
   continueSavedGame: () => void; // New function to continue a saved game
   loadQuestion: () => Promise<void>; // Now async for fetching
@@ -301,7 +303,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
   // ─────────────────────────────────────────────────────────────────────────────
 
   const actions = {
-    initializeGame: async (options?: { specialRequirements?: string; preloadedState?: InitialStateType }) => {
+    initializeGame: async (options?: { specialRequirements?: string; preloadedState?: InitialStateType; starterQuestion?: ApiQuestionType }) => {
       const thisRun = ++runVersion;
       cancelGameRequests();
       set({ specialRequirements: options?.specialRequirements?.trim() || '' });
@@ -429,7 +431,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
             isLoading: false, 
             error: null,
             currentQuestion: null,
-            nextQuestion: null,
+            nextQuestion: options?.starterQuestion ? normalizeQuestion(options.starterQuestion, initialScenarioState.isSingleParent || false) : null,
             showFeedback: true, 
             isEnding: false,
             showEndingSummary: false,
@@ -454,6 +456,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
         if (thisRun !== runVersion) return;
         performanceMonitor.endTiming('game-initialization-total');
         logger.error('Error initializing game in store:', err);
+        reportGenerationFailure('start', 0, err);
         const errorMessage = err instanceof Error ? err.message : 'Failed to initialize game data.';
         set(prevState => ({ 
           ...prevState,
@@ -535,6 +538,13 @@ const useGameStore = create<GameStoreState>((set, get) => {
       if (history.length === 1 && (history[0].question === "游戏开始" || history[0].question === "Game Start")) {
           logger.debug("DEBUG: Entered initial narrative block in continueGame"); // New Log
           logger.debug("Continuing from initial narrative to first question");
+          if (preloadedNextQuestion) {
+            set(prevState => ({ ...prevState, showFeedback: false, feedbackText: null, currentQuestion: preloadedNextQuestion,
+              nextQuestion: null, isLoading: false, error: null, gamePhase: 'playing' as GamePhase }));
+            saveGameState(get());
+            storageService.resetGiveUpStreak();
+            return;
+          }
           // Load first question (for age 1)
           try {
             // Reset player and child in localStorage to make sure we're working with the most up-to-date data
@@ -626,6 +636,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
         } catch (err) {
           if (get().child !== child) return;
           logger.error('Error generating ending summary in store:', err);
+          reportGenerationFailure('ending', 18, err);
           const errorMessage = err instanceof Error ? err.message : 'Failed to generate ending.';
           set(prevState => ({ ...prevState, gamePhase: 'feedback', error: errorMessage, isLoading: false, showFeedback: true, feedbackText: i18n.t('messages.summaryRetry'), isEnding: true }));
           saveGameState(get());
@@ -910,6 +921,7 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
       } catch (err) {
           if (get().child !== child) return;
           logger.error('Error in loadQuestion function:', err);
+          reportGenerationFailure('question', child.age, err);
           const errorMessage = err instanceof Error ? err.message : 'Failed to load question.';
           set(prevState => ({ 
             ...prevState,
@@ -1036,6 +1048,7 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
       } catch (err) {
         if (get().child !== child || get().currentQuestion !== currentQuestion) return;
         logger.error('Error generating outcome in store:', err);
+        reportGenerationFailure('choice', child.age, err);
         set({ gamePhase: 'playing', error: i18n.t('messages.choiceRetry'), isLoading: false,
           showFeedback: false, feedbackText: null, pendingChoice: null });
         saveGameState(get());
