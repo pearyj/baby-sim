@@ -1,6 +1,10 @@
+import net from 'node:net';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
 import { matchBlockedPattern } from './abuseFilter';
+
+// Node abandons each address after 250ms by default; the Beijing Ark host can take longer.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 
 // Allow up to ~2 minutes so volcengine's server-side queue (X-Ark-Max-Wait-Timeout-Ms,
 // configured to 60s below) plus the actual model response time still fits.
@@ -76,31 +80,28 @@ const getProvider = (providerName: string): ModelProvider => {
         apiKey: process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '',
         model: 'gemini-2.5-flash',
       };
-    case 'gemini-pro':
-    case 'gpt5': // legacy alias maps to Gemini 3.0 Pro
+    case 'gemini-pro': // legacy client alias for premium stories
       return {
-        name: 'gemini',
-        apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-        apiKey: process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '',
-        model: 'gemini-3.0-pro',
+        name: 'volcengine',
+        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+        apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
+        model: process.env.VOLCENGINE_PREMIUM_MODEL || 'doubao-seed-2-1-pro-260915',
       };
     case 'volcengine':
       return {
         name: 'volcengine',
         apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
         apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        // deepseek-v3-250324 was deprecated by volcengine; doubao-seed-2-0-lite is the
-        // officially recommended replacement. We disable its built-in reasoning step
-        // (latency ~28s/turn → ~6s/turn) and force JSON output, because the model
-        // emits leading-plus integers like `"financeDelta": +1` without it.
-        model: 'doubao-seed-2-0-lite-260215',
+        // doubao-seed-2-0-lite-260215 was closed by Ark on 2026-10-23, which broke
+        // every story request. Seed 2.1 Lite passed 20/20 raw schema checks.
+        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915',
       };
     default:
       return {
         name: 'volcengine',
         apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
         apiKey: process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        model: 'doubao-pro-4k',
+        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915',
       };
   }
 };
@@ -195,8 +196,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ...requestBody,
         max_tokens: 2048,
       };
-    } else if (normalizedProvider === 'volcengine') {
-      // doubao-seed-2-0-lite has a built-in reasoning step that adds ~20s/turn.
+    } else if (providerConfig.name === 'volcengine') {
+      // Seed models have a built-in reasoning step that adds ~20s/turn.
       // We disable it because game responses are short and don't benefit, and
       // we force json_object output because the model emits invalid `+1` integers
       // when reasoning is off.
@@ -226,6 +227,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let lastErrorCode: string | undefined;
     const maxAttempts = providerConfig.name === 'volcengine' ? VOLCENGINE_MAX_ATTEMPTS : 1;
     let attempt = 0;
+    let fallbackUsed = false;
+    const fallbackModel = process.env.VOLCENGINE_FALLBACK_MODEL || 'doubao-seed-character-260628';
 
     while (true) {
       response = await fetch(providerConfig.apiUrl, {
@@ -256,6 +259,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         `attempt=${attempt + 1}/${maxAttempts}`,
         lastErrorText,
       );
+
+      // A retired or unavailable model must never take the whole game down again.
+      // Premium is not silently downgraded.
+      if (normalizedProvider === 'volcengine' && !fallbackUsed && fallbackModel !== requestBody.model &&
+        (response.status === 503 || ['InvalidEndpoint.ClosedEndpoint', 'InvalidEndpoint.NotFound', 'ModelNotOpen', 'ModelNotFound'].includes(lastErrorCode || ''))) {
+        fallbackUsed = true;
+        console.error(`Primary story model ${requestBody.model} unavailable; falling back to ${fallbackModel}`);
+        requestBody.model = fallbackModel;
+        continue;
+      }
 
       // Retry only volcengine 429s, and only while attempts remain.
       const isRetryable =

@@ -1,5 +1,9 @@
+import net from 'node:net';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
+
+// Node abandons each address after 250ms by default; the Beijing Ark host can take longer.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 
 // Define response type for Doubao image generation API
 interface DoubaoImageResponse {
@@ -25,6 +29,9 @@ const corsHeaders = {
 interface DoubaoImageConfig {
   apiKey: string;
 }
+
+// doubao-seedream-4-0-250828 was closed by Ark; 5.0 Flash is the tested replacement.
+const IMAGE_MODEL = process.env.VOLCENGINE_IMAGE_MODEL || 'doubao-seedream-5-0-flash-260915';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handlePreflight(req, res)) return;
@@ -85,7 +92,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         'Authorization': `Bearer ${doubaoConfig.apiKey}`
       },
       body: JSON.stringify({
-        model: 'doubao-seedream-4-0-250828',
+        model: IMAGE_MODEL,
         prompt: prompt,
         response_format: 'b64_json', // Changed from 'url' to 'b64_json' to match your existing flow
         size: finalSize,
@@ -132,7 +139,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       imageBase64,
       imageUrl,
       provider: 'doubao',
-      model: 'doubao-seedream-4-0-250828',
+      model: IMAGE_MODEL,
       prompt: prompt.substring(0, 100) + (prompt.length > 100 ? '...' : ''),
       size: finalSize,
       quality,
