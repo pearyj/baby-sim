@@ -106,7 +106,7 @@ test('browser request → API → PostgreSQL ledger → provider → response', 
     const result = await call(chatHandler, { provider: 'gemini-flash', messages: [{ role: 'user', content: 'Return JSON.' }] });
     assert.equal(result.status, 400); assert.equal(providerCalls, before);
   });
-  await t.test('free play recovers a closed primary model through the tested Lite fallback', async child => {
+  await t.test('free play recovers a closed primary model through the tested fallback', async child => {
     const models: string[] = [];
     child.mock.method(globalThis, 'fetch', async (_: unknown, options: RequestInit) => {
       models.push(JSON.parse(String(options.body)).model);
@@ -114,7 +114,7 @@ test('browser request → API → PostgreSQL ledger → provider → response', 
     });
     const result = await call(chatHandler, { provider: 'volcengine', messages: [{ role: 'user', content: 'Return a fictional game JSON outcome.' }] });
     assert.equal(result.status, 200);
-    assert.deepEqual(models, ['doubao-seed-character-260628', 'doubao-seed-2-1-lite-260915']);
+    assert.deepEqual(models, ['doubao-seed-2-1-lite-260915', 'doubao-seed-character-260628']);
   });
   await t.test('an unavailable premium model refunds without silently substituting a cheaper model', async child => {
     let calls = 0;

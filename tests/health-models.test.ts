@@ -43,7 +43,7 @@ test('daily model health check', async t => {
     assert.equal(emails.length, 0); assert.deepEqual(imageSizes, ['1x1']);
   });
   await t.test('closed story and photo models are named in the alert', async () => {
-    closed = ['doubao-seed-character-260628', 'doubao-seedream-5-0-flash-260915'];
+    closed = ['doubao-seed-2-1-lite-260915', 'doubao-seedream-5-0-flash-260915'];
     const result = await call('Bearer cron-test');
     assert.equal(result.status, 503); assert.equal(result.payload.alerted, true);
     assert.equal(emails[0].to, 'owner@example.test');

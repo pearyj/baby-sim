@@ -9,7 +9,7 @@ for (const name of ['.env.production', '.env.local', '.env']) {
 const key = process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY;
 if (!key) throw new Error('Volcengine key missing');
 const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
-const model = process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-character-260628';
+const model = process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915';
 const started = performance.now();
 const response = await fetch('https://ark.cn-beijing.volces.com/api/v3/chat/completions', {
   method: 'POST', headers,

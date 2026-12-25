@@ -109,7 +109,7 @@ export const getProviderByKey = (
       name: 'volcengine',
       apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
       apiKey: env.VITE_VOLCENGINE_LLM_API_KEY || '',
-      model: import.meta.env.VITE_VOLCENGINE_CHAT_MODEL || 'doubao-seed-character-260628',
+      model: import.meta.env.VITE_VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915',
     },
     'gemini-flash': {
       name: 'gemini',

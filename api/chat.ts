@@ -315,9 +315,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         lastErrorText,
       );
 
-      // Free play can move to the separately tested Lite model when the primary
+      // Free play can move to the separately tested backup model when the primary
       // endpoint is retired, unavailable or rate limited. Premium is never silently
-      // downgraded; its reservation is refunded on an unavailable Pro endpoint.
+      // downgraded; its reservation is refunded on an unavailable premium endpoint.
       if (!premium && providerConfig.name === 'volcengine' && !fallbackUsed &&
         fallbackModel !== providerConfig.model && attempt < maxAttempts - 1 &&
         ([429, 503].includes(response.status) || ['InvalidEndpoint.ClosedEndpoint', 'InvalidEndpoint.NotFound', 'ModelNotOpen', 'ModelNotFound'].includes(lastErrorCode || ''))) {

@@ -6,7 +6,7 @@ The game is currently accessible at https://www.babysim.fun/. Please feel free t
 
 ## Features
 
-- **AI story generation**: Volcengine Doubao Character for standard play, with development comparisons and optional paid Gemini mode
+- **AI story generation**: Volcengine Seed 2.1 Lite for standard play and Seed 2.1 Pro for paid premium stories
 - **Meta Systems**: Enhanced gameplay mechanics
 - **Multiple Endings**: Diverse story outcomes
 - **Optional Image Generation**: Visual representation of key moments
@@ -42,7 +42,7 @@ The game is currently accessible at https://www.babysim.fun/. Please feel free t
 
 ## API Provider Configuration
 
-Standard play uses `doubao-seed-character-260628` on the allowance-enabled Ark
+Standard play uses `doubao-seed-2-1-lite-260915` on the configured Ark
 project. Text and images share `ARK_API_KEY` (or `VOLCENGINE_LLM_API_KEY`).
 The server controls model IDs through `VOLCENGINE_CHAT_MODEL` and
 `VOLCENGINE_IMAGE_MODEL`. Public clients cannot select arbitrary billable models.
@@ -123,8 +123,9 @@ By using vibe coding, we were able to rapidly develop this AI-powered game, inco
 
 ## Model evaluation and billing changes (November 2026)
 
-Standard play uses `doubao-seed-character-260628`, with tested Seed 2.1 Lite
-fallback for an unavailable or retired endpoint. Premium detailed stories use
+Standard play uses `doubao-seed-2-1-lite-260915`, with `doubao-seed-character-260628` as the
+fallback for an unavailable or retired endpoint (order swapped in December 2026,
+see `docs/rollout-2026-12-25.md`). Premium detailed stories use
 `doubao-seed-2-1-pro-260915`; portraits use `doubao-seedream-5-0-flash-260915`.
 All three paths use the server's Ark account. Set `VOLCENGINE_CHAT_MODEL`,
 `VOLCENGINE_FALLBACK_MODEL`, `VOLCENGINE_PREMIUM_MODEL`, or
