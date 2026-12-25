@@ -32,7 +32,8 @@
     "asianPeople": "アジア人",
     "blackPeople": "黒人",
     "LatinPeople": "ラテン人",
-    "ageYears_other": "{{count}}歳"
+    "ageYears_other": "{{count}}歳",
+    "introSentence": "{{childName}}との子育てが始まります。あなたは{{parentAge}}歳。お子さんは人生の最初の一年を迎えています。"
   },
   "wealth": {
     "poor": "貧しい",
@@ -155,8 +156,9 @@
     "thankYouSupport": "ありがとうございます！サポートを提供してくださった方に感謝します！",
     "createImages": "画像を生成する",
     "useCreditsHint": "ヒント：{{childName}}の画像を生成するには、{{childName}}のクレジットを使用してください。",
-    "creditsUsageShort": "クレジットは、Gemini 3.0 Pro と画像生成に使えます。",
-    "testPayment": "（開発）決済テスト"
+    "creditsUsageShort": "クレジットは、オリジナル写真とプレミアムストーリーに使えます。",
+    "testPayment": "（開発）決済テスト",
+    "retry": "再試行"
   },
   "header": {
     "title": "ベビーシミュレーター",
@@ -206,14 +208,23 @@
     "encourageThinking": "子どもが考えて問題を自分で解決することを促す",
     "errorGeneratingSummary": "エラー：要約を生成できませんでした。",
     "thankYouSupport": "ご支援ありがとうございます！",
-    "creditsUsageShort": "クレジットは Gemini 3.0 Pro と画像生成に使用できます。",
+    "creditsUsageShort": "クレジットは、オリジナル写真とプレミアムストーリーに使えます。",
     "useCreditsHint": "ヒント：クレジットを使用して{{childName}}のエンディング画像を生成できます。",
     "composingPortrait": "{{childName}}の肖像を構成しています…",
     "composingPortraitHint": "あなたが歩んだ18年間を振り返っています。",
     "portraitReadyTitle": "{{childName}}の肖像の準備が整いました",
     "portraitReadyHint": "アンロックして生成し、{{childName}}がどう育ったか見てみましょう。",
     "unlockAndReveal": "アンロックして見る",
-    "changeArtStyle": "アートスタイルを変更"
+    "changeArtStyle": "アートスタイルを変更",
+    "choiceRetry": "選択の結果を読み込めませんでした。進行状況と数値は変わっていません。もう一度選んでください。",
+    "summaryRetry": "結末を読み込めませんでした。物語は保存されています。「続ける」でもう一度お試しください。",
+    "childJourneyTitle": "{{childName}}の成長の物語",
+    "familyBeginning": "物語のはじまり",
+    "creatingPersonalizedPhoto": "あなたの物語のオリジナル写真を作成しています…",
+    "portraitOfferTitle": "18歳になった{{childName}}を見てみましょう",
+    "portraitOfferPrice": "オリジナルAIポートレート、写真{{count}}枚で{{price}}から",
+    "portraitOfferCredits": "あなたが歩んだ物語をもとにしたオリジナルAIポートレート",
+    "chooseArtStyle": "アートスタイルを選ぶ（任意）"
   },
   "share": {
     "title": "ベビーシミュレーターで{{childName}}を18歳まで育てました！",
@@ -235,7 +246,7 @@
     "feature2": "すべての決断があなたの子どもの道筋に影響します",
     "feature3": "子どもが18歳の成人になるまでの子育ての旅のタイムラインを見て、どんな親だったかを振り返ります",
     "feature4": "お好みのスタイルで18歳の子どもの写真を生成",
-    "feature5": "Gemini 3.0 Pro にアップグレードして、より良いシナリオ生成と文章表現を体験",
+    "feature5": "プレミアムで、より丁寧で現実に即した家族の物語を",
     "startGameInfo": "ゲーム開始をクリックして、親キャラクターと基本的な子どもの情報をランダムに生成します。",
     "specialRequirements": "特別なリクエスト（任意）",
     "specialRequirementsPlaceholder": "ブサカワな子が欲しいです",
@@ -251,7 +262,8 @@
     "parentGenderRandom": "ランダム",
     "parentGenderMom": "ママ",
     "parentGenderDad": "パパ",
-    "parentGenderNonBinary": "ノンバイナリー"
+    "parentGenderNonBinary": "ノンバイナリー",
+    "quickPickTitle": "迷ったら、ここから始めてみましょう："
   },
   "intro": {
     "birthStory": "3億の精子と数十の卵胞の激しい競争の後、長く困難な10ヶ月の妊娠を経て、あなたの赤ちゃんがついに世界に来ることを決意し、最も甘くも最も痛ましい体験であなたに挑戦する準備ができました！",
@@ -285,8 +297,18 @@
     "testPayment": "テスト決済"
   },
   "paywall": {
+    "otherPackSizes": "その他のパックサイズ",
+    "creditAmount": "{{count}}クレジット",
+    "notEnoughCredits": "このポートレートを作成するにはクレジットが足りません。フォトパックを選んでください。",
+    "portraitReady": "専用のポートレートができました。",
+    "samplePortrait": "サンプルのイラストです。お子さん専用のポートレートを作成できます。",
+    "photoSubtitle": "お子さんの成長物語を、さまざまな年齢のAIポートレートに。パックを選んで、残したい瞬間を作りましょう。",
+    "choosePack": "フォトパックを選ぶ",
+    "photoCount": "写真{{count}}枚",
+    "packExplanation": "写真枚数は全クレジットを画像生成に使う場合の目安です。プレミアムの物語も同じ残高を使用します。生成に失敗した場合、確保したクレジットは返却されます。",
+    "buyPack": "クレジットを購入 · {{price}}",
     "title": "プレイしていただき、ありがとうございます！{{childName}}を写真で見る",
-    "title_llm": "{{childName}}とのより良い体験のため、プレミアムの Gemini 3.0 Pro を使用しています！",
+    "title_llm": "{{childName}}との、より丁寧な物語を解放",
     "title_support": "ベビーシミュレーターを応援する",
     "subtitle": "AI 生成にはコストがかかります — ご希望の金額で寄付してゲームを支援し、プレミアム言語モデルの利用やパーソナライズされた AI 写真の生成に使えるクレジットを受け取りましょう",
     "subtitle_llm": "AI 生成にはコストがかかります — ご希望の金額で寄付してゲームを支援し、プレミアム言語モデルの利用やパーソナライズされた AI 写真の生成に使えるクレジットを受け取りましょう",
@@ -299,7 +321,7 @@
     "imageCreditUnitHint": "0.15クレジットで画像を1枚生成できます",
     "getCredits_plural": "{{count}}クレジットを獲得",
     "creditsLabel": "クレジット",
-    "paymentSecure": "決済はStripeによって安全に処理されます。Stripeは各決済に対して2.9% + 30セントの手数料を徴収するため、複数回生成したい場合は1回の取引でより高い金額を選択してください！将来的にメールアドレスで再利用できます。",
+    "paymentSecure": "Stripeによる安全な決済です。",
     "paymenttestnotice": "現在テスト中で無料でクレジットを提供しているため、クレジットカード番号として4242424242424242を入力してください。実際のカードから請求されることなくクレジットを受け取れます。",
     "cancel": "キャンセル",
     "continueAndPay": "続行して支払う",
@@ -308,22 +330,25 @@
     "checkingCreditsProgress": "クレジット確認中...",
     "creditsFound": "{{count}}クレジットがあります。今すぐ写真を生成できます。",
     "creditsFound_plural": "{{count}}クレジットがあります。今すぐ写真を生成できます。",
-    "creditsFound_llm": "{{count}}クレジットがあります。Gemini 3.0 Pro で続行できます。",
-    "creditsFound_llm_plural": "{{count}}クレジットがあります。Gemini 3.0 Pro で続行できます。",
+    "creditsFound_llm": "{{count}}クレジットあります。プレミアムストーリーを続けられます。",
+    "creditsFound_llm_plural": "{{count}}クレジットあります。プレミアムストーリーを続けられます。",
     "noCreditsFound": "クレジットが見つかりません。クレジットを獲得するために寄付してください。",
     "checkCreditsFailed": "クレジットの確認に失敗しました",
-    "emailReceiptCopy": "領収書と将来の子どもの画像クレジットの回復のためにメールアドレスを共有してください",
-    "emailAgreement": "メールアドレスを共有することにより、プライバシーポリシーと利用規約に同意します。",
+    "emailReceiptCopy": "領収書の受け取りとクレジットの復元に使います。",
+    "emailAgreement": "続行すると、プライバシーポリシーと利用規約に同意したことになります。",
     "emailPrivacyNotice": "プライバシー通知 – メールアドレスを提供することにより、BabySimがプライバシーポリシーに従って分析と製品改善のためだけにゲームプレイ活動にリンクすることに同意します。このデータはいつでもリンクを解除または削除できます。",
     "postPaymentReminder": "決済後にページが更新されない場合は、同じブラウザでこのウェブサイトに戻ると、クレジットが自動的に読み込まれます。決済に問題が発生した場合は、dev@babysim.funまでメールしてください。",
-    "premiumAccessWarning": "重要：Gemini API は地域によって利用状況が異なります。寄付前にアカウントで Gemini にアクセスできるかご確認ください。画像生成機能にはこの制限はありません。"
+    "premiumAccessWarning": "プレミアムストーリーはAIの回答1回につき0.05クレジットです。生成失敗時は返金されます。通常のストーリーは無料です。",
+    "premiumResponseCount": "プレミアム回答{{count}}回",
+    "restoreToggle": "購入済みのクレジットを復元する",
+    "restoreHint": "お支払い時のメールアドレスを入力してください。確認コードをお送りします。"
   },
   "gameStyle": {
     "realistic": "リアリスティック",
     "fantasy": "ファンタジー",
     "cool": "スリリング",
-    "ultra": "新機能：Gemini 3.0 Pro で超リアル",
-    "ultraExplanation": "有料機能 – Gemini 3.0 Pro を使用して超リアルな体験を提供し、1回ごとにクレジットを消費します。地域によって利用状況や遅延が異なる場合があります。"
+    "ultra": "プレミアム：丁寧な家族の物語",
+    "ultraExplanation": "Doubao Seed 2.1 Proで、より丁寧で現実に即した物語を描きます。AIの返信1回につき0.05クレジットを使います。"
   },
   "gallery": {
     "otherKids": "他の子どもたち",
@@ -370,5 +395,32 @@
     "title": "ささやかなお願い",
     "body": "現実では、子どもは私たちが選べる存在ではありません。世界はある日、あるがまま愛すべき小さな命を私たちに託します。いま出会っている子と、この旅をもう少し続けてみませんか。思いがけない景色に出会えるかもしれません。",
     "ok": "わかった"
+  },
+  "payment": {
+    "back": "戻る",
+    "checkoutTitle": "{{childName}}の記念写真",
+    "loadingForm": "安全な決済画面を読み込み中…",
+    "confirming": "お支払いを確認中…",
+    "success": "お支払いを確認しました",
+    "confirmedDetail": "{{count}}クレジットが利用可能になりました。",
+    "expired": "この決済は期限切れです。ゲームに戻って新しい決済を開始してください。",
+    "notCompleted": "お支払いは完了していません。クレジットは変更されていません。",
+    "processing": "お支払いを処理中です。しばらくしてから再確認してください。再度のお支払いは不要です。",
+    "confirmationFailed": "お支払いをまだ確認できません。再確認するか、決済に使用した端末でメールアドレスからクレジットを復元してください。",
+    "invalidSession": "このリンクには決済番号がありません。",
+    "formFailed": "決済画面を読み込めませんでした。もう一度お試しください。",
+    "checkAgain": "再確認",
+    "continuePlaying": "ゲームに戻る",
+    "recentPayment": "最近の支払いを確認",
+    "checkoutFailed": "決済画面を開けませんでした。もう一度お試しください。"
+  },
+  "emailCapture": {
+    "title": "新しい物語のお知らせを受け取る",
+    "body": "メールアドレスを登録すると、新しいシナリオの追加をお知らせします。",
+    "submit": "お知らせを受け取る",
+    "dismiss": "今はしない",
+    "label": "メールアドレス",
+    "invalid": "有効なメールアドレスを入力してください。",
+    "failed": "エラーが発生しました。もう一度お試しください。"
   }
 }

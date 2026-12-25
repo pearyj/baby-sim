@@ -8,7 +8,7 @@ export type LangKey = SupportedLanguage;
 const cache = new Map<string, string>();
 
 export const getCurrentLanguage = (): SupportedLanguage => {
-  const currentLang = i18n.language;
+  const currentLang = (i18n.language || 'en').split('-')[0].toLowerCase();
   if (isSupportedLanguage(currentLang)) return currentLang;
   logger.warn(`Unsupported language '${currentLang}' detected, falling back to English`);
   return 'en';

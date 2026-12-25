@@ -1,6 +1,7 @@
 export interface Option {
   id: string;
   text: string;
+  isRecovery?: boolean;
   cost?: number; // Keep for backward compatibility during transition
   financeDelta?: number; // New: impact on finance (-10 to +10)
   maritalDelta?: number; // New: impact on marital relationship (-10 to +10)
@@ -36,6 +37,7 @@ export interface HistoryEntry {
   question: string; 
   choice: string; 
   outcome: string;
+  imageKind?: 'sample' | 'generated';
   imageUrl?: string; // Generated image URL
   imageBase64?: string; // Generated image base64 data
 }

@@ -33,7 +33,8 @@
     "blackPeople": "Black",
     "LatinPeople": "Latin",
     "ageYears_one": "{{count}} year old",
-    "ageYears_other": "{{count}} years old"
+    "ageYears_other": "{{count}} years old",
+    "introSentence": "Your journey with {{childName}} begins. You are {{parentAge}}, and this is your child’s first year."
   },
   "wealth": {
     "poor": "Poor",
@@ -159,8 +160,9 @@
     "thankYouSupport": "Thank you for your support!",
     "createImages": "Create Images",
     "useCreditsHint": "Hint: You can use credits for {{childName}} to generate images.",
-    "creditsUsageShort": "Credits can be used for Gemini 3.0 Pro and image generation.",
-    "testPayment": "(Dev) Test Payment"
+    "creditsUsageShort": "Credits pay for personalized photos and premium stories.",
+    "testPayment": "(Dev) Test Payment",
+    "retry": "Retry"
   },
   "header": {
     "title": "The Baby Simulator",
@@ -217,14 +219,23 @@
     "encourageThinking": "Encourage the child to think and solve problems independently",
     "blurredImageHint": "Unlock to view clear image",
     "imageBlurredHint": "Image generated, pay to view clear version",
-    "creditsUsageShort": "Credits Usage",
+    "creditsUsageShort": "Credits pay for personalized photos and premium stories.",
     "useCreditsHint": "Use credits to unlock features",
     "composingPortrait": "Composing {{childName}}'s portrait…",
     "composingPortraitHint": "Reading back the eighteen years you just played.",
     "portraitReadyTitle": "{{childName}}'s portrait is ready to render",
     "portraitReadyHint": "Unlock to generate it and see how {{childName}} turned out.",
     "unlockAndReveal": "Unlock & reveal",
-    "changeArtStyle": "Change art style"
+    "changeArtStyle": "Change art style",
+    "choiceRetry": "Your choice couldn’t finish loading. Your progress and stats are unchanged. Please choose again.",
+    "summaryRetry": "The ending couldn’t load. Your story is saved. Continue to try again.",
+    "childJourneyTitle": "{{childName}}’s Growing-Up Story",
+    "familyBeginning": "Where your story began",
+    "creatingPersonalizedPhoto": "Creating a personalized photo for your story…",
+    "portraitOfferTitle": "See how {{childName}} turned out at 18",
+    "portraitOfferPrice": "Personalized AI portraits, from {{price}} for {{count}} photos",
+    "portraitOfferCredits": "Personalized AI portrait based on the story you just played",
+    "chooseArtStyle": "Choose an art style (optional)"
   },
   "gentleReminder": {
     "title": "A gentle reminder",
@@ -259,7 +270,7 @@
     "feature2": "Every decision affects your child's path",
     "feature3": "See a timeline of your parenting journey until your child reaches adulthood at 18, and reflect on what kind of parent you are",
     "feature4": "Generate a photo of your 18-year-old child in the style you prefer",
-    "feature5": "Upgrade to Gemini 3.0 Pro for better scenario generation and writing",
+    "feature5": "More detailed, grounded family stories in premium mode",
     "startGameInfo": "Click start game to randomly generate a parent character and basic child information.",
     "specialRequirements": "Special Requirements (Optional)",
     "specialRequirementsPlaceholder": "I want an ugly cute kid",
@@ -275,7 +286,8 @@
     "parentGenderRandom": "Random",
     "parentGenderMom": "Mom",
     "parentGenderDad": "Dad",
-    "parentGenderNonBinary": "Non-binary"
+    "parentGenderNonBinary": "Non-binary",
+    "quickPickTitle": "Need an idea? Start from one of these:"
   },
   "intro": {
     "birthStory": "After fierce competition among 300 million sperm and dozens of follicles, plus a long and arduous ten-month pregnancy, your baby has finally decided to come into the world, ready to challenge you with the sweetest yet most painful experience!",
@@ -309,8 +321,20 @@
     "testPayment": "Test Payment"
   },
   "paywall": {
+    "otherPackSizes": "Other pack sizes",
+    "creditAmount_one": "{{count}} credit",
+    "creditAmount_other": "{{count}} credits",
+    "notEnoughCredits": "You need more credits to create this portrait. Choose a photo pack to continue.",
+    "portraitReady": "Your personalized portrait is ready.",
+    "samplePortrait": "Sample illustration. Create a personalized portrait to see your child.",
+    "photoSubtitle": "Turn your child’s story into personalized AI portraits at different ages. Choose a pack and create the moments you want to keep.",
+    "choosePack": "Choose a photo pack",
+    "photoCount_one": "{{count}} photo",
+    "photoCount_other": "{{count}} photos",
+    "packExplanation": "Photo counts assume all credits are used for images. Premium story turns use the same balance. Failed generations return their reserved credits.",
+    "buyPack": "Buy credits · {{price}}",
     "title": "Thank you for playing! See {{childName}} in a photo",
-    "title_llm": "You are using premium Gemini 3.0 Pro for a better experience with {{childName}}!",
+    "title_llm": "Unlock a more detailed story with {{childName}}",
     "title_support": "Support The Baby Simulator",
     "subtitle": "AI generations cost money – donate at your own price to support the game and receive credits to use premium language models and generate personalized AI photos",
     "subtitle_llm": "AI generations cost money – donate at your own price to support the game and receive credits to use premium language models and generate personalized AI photos",
@@ -323,7 +347,7 @@
     "imageCreditUnitHint": "0.15 credits can generate 1 image",
     "getCredits_plural": "Get {{count}} credits",
     "creditsLabel": "Credits",
-    "paymentSecure": "Payment securely processed by Stripe. Note that Stripe takes a 2.9% + 30 cents fee for each payment so please choose a higher amount in one transaction if you'd like to generate multiple times! You will be able to reuse them in the future with your email address.",
+    "paymentSecure": "Secure checkout with Stripe.",
     "paymenttestnotice": "Note that as we are currently in testing and are giving away credits for free, please put in 4242424242424242 as the credit card number, and you will receive credits without charging your real card.",
     "cancel": "Cancel",
     "continueAndPay": "Continue & Pay",
@@ -332,15 +356,18 @@
     "checkingCreditsProgress": "Checking credits...",
     "creditsFound": "You have {{count}} credit. You can generate your photo now.",
     "creditsFound_plural": "You have {{count}} credits. You can generate your photo now.",
-    "creditsFound_llm": "You have {{count}} credit. You can continue with Gemini 3.0 Pro now.",
-    "creditsFound_llm_plural": "You have {{count}} credits. You can continue with Gemini 3.0 Pro now.",
+    "creditsFound_llm": "You have {{count}} credits. Continue your premium story.",
+    "creditsFound_llm_plural": "You have {{count}} credits. Continue your premium story.",
     "noCreditsFound": "No credits found. Please donate to get credits.",
     "checkCreditsFailed": "Failed to check credits",
-    "emailReceiptCopy": "Share your email for receipt and for recovering your image credits for future kids",
-    "emailAgreement": "By sharing your email you agree to our Privacy Policy and Terms of Service.",
+    "emailReceiptCopy": "For your receipt and credit recovery.",
+    "emailAgreement": "By continuing you agree to our Privacy Policy and Terms of Service.",
     "emailPrivacyNotice": "Privacy notice – By providing your e-mail you agree that BabySim may link it to your gameplay activity solely for analytics and product-improvement in line with our Privacy Policy. You can unlink or delete this data at any time.",
     "postPaymentReminder": "If the page doesn't refresh after payment, you can return to this website in the same browser and your credits should load automatically. If you encounter any issues with payments, please email dev@babysim.fun.",
-    "premiumAccessWarning": "Important: Gemini API availability varies by region. Before donating, make sure your account can access Gemini. The image generation feature is not subject to this restriction."
+    "premiumAccessWarning": "Premium stories cost 0.05 credits per AI response. Failed generations are refunded. Standard stories are free.",
+    "premiumResponseCount": "{{count}} premium responses",
+    "restoreToggle": "Already bought credits? Restore them",
+    "restoreHint": "Use the email you paid with. We’ll send a code to confirm it’s yours."
   },
   "emailVerification": {
     "title": "Email Verification",
@@ -379,8 +406,8 @@
     "realistic": "Realistic",
     "fantasy": "Fantasy",
     "cool": "Thrilling",
-    "ultra": "New: Ultra-realistic with Gemini 3.0 Pro",
-    "ultraExplanation": "Premium feature – uses Gemini 3.0 Pro for ultra-realistic writing and costs credits per interaction; availability and latency may vary by region."
+    "ultra": "Premium: detailed family stories",
+    "ultraExplanation": "Uses Doubao Seed 2.1 Pro for a more detailed, grounded story. Each AI response uses 0.05 credits."
   },
   "gallery": {
     "otherKids": "Gallery: See the kids others raised",
@@ -388,5 +415,32 @@
     "seeMore": "See more »",
     "noImages": "No shared images yet. Be the first to raise a kid to 18 and share!",
     "raiseBaby": "I'd love to raise a baby too!"
+  },
+  "payment": {
+    "back": "Back",
+    "checkoutTitle": "A keepsake for {{childName}}",
+    "loadingForm": "Loading secure checkout…",
+    "confirming": "Confirming your payment…",
+    "success": "Payment confirmed",
+    "confirmedDetail": "{{count}} credits are ready to use.",
+    "expired": "This checkout has expired. Return to the game to start a new checkout.",
+    "notCompleted": "This payment has not been completed. Your credits have not changed.",
+    "processing": "Your payment is still processing. You can check again shortly; there is no need to pay again.",
+    "confirmationFailed": "We couldn’t confirm this payment yet. Check again, or recover your credits using the payment email on the device you used to pay.",
+    "invalidSession": "This link is missing its payment reference.",
+    "formFailed": "The payment form couldn’t load. Please try again.",
+    "checkAgain": "Check again",
+    "continuePlaying": "Continue playing",
+    "recentPayment": "Check recent payment",
+    "checkoutFailed": "Checkout couldn’t open. Please try again."
+  },
+  "emailCapture": {
+    "title": "Hear about new stories",
+    "body": "Leave your email and we’ll tell you when we add new scenarios.",
+    "submit": "Keep me posted",
+    "dismiss": "No thanks",
+    "label": "Email address",
+    "invalid": "Please enter a valid email address.",
+    "failed": "Something went wrong. Please try again."
   }
 }

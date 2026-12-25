@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   CardContent,
@@ -22,7 +22,7 @@ import { EndingEmailCapture } from './EndingEmailCapture';
 import { PaywallGate } from './payment/PaywallGate';
 import type { GameState } from '../types/game';
 import type { ImageGenerationResult } from '../services/imageGenerationService';
-import { saveEndingCard } from '../services/endingCardStorage';
+import useGameStore from '../stores/useGameStore';
 
 interface ShareableEndingCardProps {
   childName: string;
@@ -60,13 +60,13 @@ const ShareableCard = styled(Card)(({ theme }) => ({
   '& .MuiCardContent-root': {
     '& > div': {
       maxWidth: '100%',
-      wordBreak: 'break-word',
-      overflowWrap: 'break-word',
+      wordBreak: 'normal',
+      overflowWrap: 'anywhere',
     },
     '& p': {
       maxWidth: '100%',
-      wordBreak: 'break-word',
-      overflowWrap: 'break-word',
+      wordBreak: 'normal',
+      overflowWrap: 'anywhere',
     }
   }
 }));
@@ -112,7 +112,18 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
-  const [generatedImageResult, setGeneratedImageResult] = useState<ImageGenerationResult | null>(null);
+  const exporting = useRef(false);
+  // Players arrive scrolled to the last choice; show them the finale from its title.
+  useEffect(() => {
+    const card = cardRef.current;
+    const headerSpace = 72; // The fixed header would otherwise cover the title.
+    if (card) window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - headerSpace, behavior: 'instant' });
+  }, []);
+  const [generatedImageResult, setGeneratedImageResult] = useState<ImageGenerationResult | null>(() => {
+    const state = useGameStore.getState();
+    const image = state.child?.name === childName ? [...state.generatedImages].reverse().find(image => image.age === 18 && image.imageUrl) : undefined;
+    return image ? { success: true, imageUrl: image.imageUrl, imageKind: 'generated' } : null;
+  });
   const multiAgeImages: { [age: number]: ImageGenerationResult } = {};
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
@@ -125,101 +136,39 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
   });
 
   const handleDownload = async () => {
-    if (!cardRef.current) return;
-
+    const card = cardRef.current;
+    if (!card || exporting.current) return;
+    exporting.current = true;
     try {
-      setSnackbar({
-        open: true,
-        message: t('messages.downloadingImage'),
-        severity: 'success',
-      });
-
-      // Hide the action buttons and chip temporarily for the screenshot
-      const actionButtons = cardRef.current.querySelector('[data-action-buttons]') as HTMLElement;
-      const hideInExportElements = cardRef.current.querySelectorAll('.hide-in-export') as NodeListOf<HTMLElement>;
-      const showInExportElements = cardRef.current.querySelectorAll('.show-in-export-only') as NodeListOf<HTMLElement>;
-      
-      if (actionButtons) {
-        actionButtons.style.display = 'none';
-      }
-      hideInExportElements.forEach(element => {
-        element.style.display = 'none';
-      });
-      showInExportElements.forEach(element => {
-        element.style.display = 'block';
-      });
-
-      // === NEW: Temporarily enlarge the card so the exported image is wider ===
-      const ORIGINAL_STYLES = {
-        width: cardRef.current.style.width,
-        maxWidth: cardRef.current.style.maxWidth,
-      } as const;
-
-      // We aim for ~3× the typical mobile width (≈360px → 1080px)
-      const EXPORT_WIDTH_PX = 1080;
-      cardRef.current.style.width = `${EXPORT_WIDTH_PX}px`;
-      cardRef.current.style.maxWidth = `${EXPORT_WIDTH_PX}px`;
-
-      // Force a reflow so the browser recognises the new size before snapshot
-      await new Promise((r) => requestAnimationFrame(r));
-      // === END NEW ===
-
+      setSnackbar({ open: true, message: t('messages.downloadingImage'), severity: 'success' });
       const { default: html2canvas } = await import('html2canvas');
-      const canvas = await html2canvas(cardRef.current, {
-        backgroundColor: null,
-        scale: 2,
-        useCORS: true,
-        allowTaint: false,
-        foreignObjectRendering: false,
-        logging: false,
-        width: cardRef.current.offsetWidth,
-        height: cardRef.current.offsetHeight,
-        onclone: (clonedDoc) => {
-          // Ensure background image loads in cloned document
-          const clonedCard = clonedDoc.querySelector('[data-card-ref]') as HTMLElement;
-          if (clonedCard) {
-            clonedCard.style.backgroundImage = `url('${window.location.origin}/endingbkgd.jpg')`;
-          }
+      const exportWidth = 1080;
+      const scale = Math.min(2, Math.sqrt(12_000_000 / (exportWidth * Math.max(card.offsetHeight, 1))));
+      const canvas = await html2canvas(card, {
+        backgroundColor: null, scale, useCORS: true, allowTaint: false,
+        foreignObjectRendering: false, logging: false,
+        width: exportWidth, windowWidth: 1200,
+        onclone: clonedDoc => {
+          // Change only the screenshot's document. The live card stays usable
+          // during export and after download/network/canvas failures.
+          const clonedCard = clonedDoc.querySelector<HTMLElement>('[data-card-ref]');
+          if (!clonedCard) return;
+          clonedCard.style.width = `${exportWidth}px`;
+          clonedCard.style.maxWidth = `${exportWidth}px`;
+          clonedCard.style.backgroundImage = `url('${window.location.origin}/endingbkgd.jpg')`;
+          clonedCard.querySelectorAll<HTMLElement>('[data-action-buttons], .hide-in-export').forEach(element => { element.style.display = 'none'; });
+          clonedCard.querySelectorAll<HTMLElement>('.show-in-export-only').forEach(element => { element.style.display = 'block'; });
         },
       });
-
-      // === NEW: Restore original card sizing after snapshot ===
-      cardRef.current.style.width = ORIGINAL_STYLES.width;
-      cardRef.current.style.maxWidth = ORIGINAL_STYLES.maxWidth;
-      // === END NEW ===
-
-      // Show the action buttons and chip again
-      if (actionButtons) {
-        actionButtons.style.display = 'flex';
-      }
-      hideInExportElements.forEach(element => {
-        element.style.display = 'block';
-      });
-      showInExportElements.forEach(element => {
-        element.style.display = 'none';
-      });
-
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('image_encoding_failed')), 'image/png'));
       const { saveAs } = await import('file-saver');
-      canvas.toBlob((blob) => {
-        if (blob) {
-          const fileName = `${childName}-parenting-journey-${new Date().getTime()}.png`;
-          saveAs(blob, fileName);
-          track('Ending Image Saved')
-          setSnackbar({
-            open: true,
-            message: t('messages.downloadComplete'),
-            severity: 'success',
-          });
-        }
-      }, 'image/png');
+      saveAs(blob, `${childName}-parenting-journey-${Date.now()}.png`);
+      track('Ending Image Saved');
+      setSnackbar({ open: true, message: t('messages.downloadComplete'), severity: 'success' });
     } catch (error) {
       console.error('Error downloading image:', error);
-      setSnackbar({
-        open: true,
-        message: t('messages.downloadError'),
-        severity: 'error',
-      });
-    }
+      setSnackbar({ open: true, message: t('messages.downloadError'), severity: 'error' });
+    } finally { exporting.current = false; }
   };
 
   const handleShare = async () => {
@@ -315,19 +264,9 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
         severity: 'success',
       });
 
-      // Fire-and-forget upload to Supabase – do not block UI.
-      (async () => {
-        try {
-          await saveEndingCard({
-            endingSummaryMarkdown: endingSummaryText,
-            imageBase64: imageResult.imageBase64,
-            imageUrl: imageResult.imageUrl,
-            shareOk: false,
-          });
-        } catch (err) {
-          console.error('Failed to save ending card to Supabase', err);
-        }
-      })();
+      // The API already stored this portrait. Re-uploading its URL here would
+      // duplicate the image and charge storage/egress a second time.
+
     }
   };
 
@@ -365,7 +304,7 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
           </Tooltip>
         </ActionButtonsContainer>
 
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: 4, pt: { xs: 8, sm: 4 } }}>
           <Typography variant="h4" sx={{ 
             textAlign: 'center', 
             mb: 3, 
@@ -373,7 +312,7 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
             color: '#5D4037',
             textShadow: '0px 2px 4px rgba(255, 255, 255, 0.8)',
           }}>
-            {t('messages.journeyComplete')}
+            {t('messages.childJourneyTitle', { childName })}
           </Typography>
           
           <Box sx={{ textAlign: 'center', mb: 3 }} className="hide-in-export">
@@ -381,74 +320,10 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
               label={t('messages.childGrownUp', { childName })}
               color="primary"
               variant="outlined"
-              sx={{ fontSize: '1rem', py: 1 }}
+              sx={{ fontSize: '1rem', height: 'auto', py: 0.5, '& .MuiChip-label': { whiteSpace: 'normal' } }}
             />
           </Box>
           
-          {/* Background Information */}
-          {(playerDescription || childDescription) && (
-            <Box sx={{ mb: 4, p: 3, backgroundColor: 'rgba(255, 255, 255, 0.5)', borderRadius: 2, backdropFilter: 'blur(10px)' }}>
-              {playerDescription && (
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="body1" sx={{ 
-                    lineHeight: 1.7,
-                    color: '#5D4037',
-                    textAlign: 'left'
-                  }}>
-                    {playerDescription}
-                  </Typography>
-                </Box>
-              )}
-              
-              {childDescription && (
-                <Box>
-                  <Typography variant="body1" sx={{ 
-                    lineHeight: 1.7,
-                    color: '#5D4037',
-                    textAlign: 'left'
-                  }}>
-                    {childDescription}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-          )}
-          
-          <Box sx={{ 
-            mb: 4, 
-            p: 3, 
-            backgroundColor: 'rgba(255, 255, 255, 0.5)', 
-            borderRadius: 2, 
-            backdropFilter: 'blur(10px)',
-            '& *': {
-              color: '#5D4037 !important',
-              textAlign: 'left !important',
-            },
-            '& h1, & h2, & h3, & h4, & h5, & h6': {
-              color: '#5D4037 !important',
-              marginTop: '1rem',
-              marginBottom: '0.5rem',
-              textAlign: 'left !important',
-            },
-            '& p': {
-              color: '#5D4037 !important',
-              marginBottom: '1rem',
-              textAlign: 'left !important',
-            },
-            '& strong': {
-              color: '#3E2723 !important',
-              fontWeight: 'bold',
-            },
-            '& em': {
-              color: '#5D4037 !important',
-              fontStyle: 'italic',
-            },
-          }}>
-            <Typography variant="body1" component="div" sx={{ lineHeight: 1.7, color: '#5D4037', textAlign: 'left' }}>
-              <ReactMarkdown>{cleanEndingSummaryForDisplay(endingSummaryText || t('messages.endingComplete'))}</ReactMarkdown>
-            </Typography>
-          </Box>
-
           {/* Generated AI Image - Show in both view and export if available */}
           {generatedImageResult && generatedImageResult.success && (
             <Box sx={{ 
@@ -521,8 +396,73 @@ export const ShareableEndingCard: React.FC<ShareableEndingCardProps> = ({
             </PaywallGate>
           )}
 
-          {/* Free email capture — builds a retargeting list from free users */}
-          <EndingEmailCapture childName={childName} />
+          <Box sx={{ 
+            mb: 4, 
+            p: 3, 
+            backgroundColor: 'rgba(255, 255, 255, 0.5)', 
+            borderRadius: 2, 
+            backdropFilter: 'blur(10px)',
+            '& *': {
+              color: '#5D4037 !important',
+              textAlign: 'left !important',
+            },
+            '& h1, & h2, & h3, & h4, & h5, & h6': {
+              color: '#5D4037 !important',
+              marginTop: '1rem',
+              marginBottom: '0.5rem',
+              textAlign: 'left !important',
+            },
+            '& p': {
+              color: '#5D4037 !important',
+              marginBottom: '1rem',
+              textAlign: 'left !important',
+            },
+            '& strong': {
+              color: '#3E2723 !important',
+              fontWeight: 'bold',
+            },
+            '& em': {
+              color: '#5D4037 !important',
+              fontStyle: 'italic',
+            },
+          }}>
+            <Typography variant="body1" component="div" sx={{ lineHeight: 1.7, color: '#5D4037', textAlign: 'left' }}>
+              <ReactMarkdown>{cleanEndingSummaryForDisplay(endingSummaryText || t('messages.endingComplete'))}</ReactMarkdown>
+            </Typography>
+          </Box>
+
+          {/* Background Information */}
+          {(playerDescription || childDescription) && (
+            <Box sx={{ mb: 4, p: 3, backgroundColor: 'rgba(255, 255, 255, 0.5)', borderRadius: 2, backdropFilter: 'blur(10px)' }}>
+              <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>{t('messages.familyBeginning')}</Typography>
+              {playerDescription && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="body1" sx={{ 
+                    lineHeight: 1.7,
+                    color: '#5D4037',
+                    textAlign: 'left'
+                  }}>
+                    {playerDescription}
+                  </Typography>
+                </Box>
+              )}
+              
+              {childDescription && (
+                <Box>
+                  <Typography variant="body1" sx={{ 
+                    lineHeight: 1.7,
+                    color: '#5D4037',
+                    textAlign: 'left'
+                  }}>
+                    {childDescription}
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+          )}
+          
+          {/* Optional sign-up for news about new scenarios */}
+          <EndingEmailCapture />
 
           <PromotionText className="show-in-export-only" sx={{ display: 'none' }}>
             {t('messages.sharePromotionText')}

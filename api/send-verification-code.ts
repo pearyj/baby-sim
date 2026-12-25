@@ -2,6 +2,8 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { supabaseAdmin } from './supabaseAdmin';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
 import { ensureSubscriberVerified, isEmailVerificationWhitelisted } from './emailVerificationWhitelist';
+import { randomInt } from 'node:crypto';
+import { normalizeEmail } from './walletAuth';
 
 // 多语言邮件内容
 const emailContent = {
@@ -76,7 +78,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 限制每分钟最多3次请求
   if (!rateLimit(req, res, 'send-verification', 3)) return;
 
-  const { email, anonId } = req.body || {};
+  const { email: rawEmail, anonId } = req.body || {};
+  const email = typeof rawEmail === 'string' ? normalizeEmail(rawEmail) : '';
 
   if (!email || typeof email !== 'string') {
     return res.status(400).json({ error: 'email_required' });
@@ -98,7 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     // 生成6位数验证码
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10分钟后过期
 
     // 清理该邮箱的旧验证码

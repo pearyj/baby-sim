@@ -1,3 +1,7 @@
+import { cancelGameRequests } from '../services/gameRequests';
+import { applyChoiceStats } from '../utils/choiceStats';
+import { normalizeQuestion } from '../utils/normalizeQuestion';
+import { reportGenerationFailure } from '../services/generationFailure';
 // ────────────────────────────────────────────────────────────────────────────────
 // |                                   TYPES                                        |
 // ────────────────────────────────────────────────────────────────────────────────
@@ -42,6 +46,7 @@ interface GameStoreState {
   child: Child | null;
   playerDescription: string | null;
   childDescription: string | null;
+  specialRequirements: string;
   initialGameNarrative: string | null; // For the introductory text
   history: HistoryEntry[];
   feedbackText: string | null;
@@ -63,7 +68,7 @@ interface GameStoreState {
   generatedImageAges: number[]; // Track ages at which images have been generated
   hasSkippedImageGeneration: boolean; // Track if user has ever skipped image generation in this session
   shouldGenerateImage: boolean; // Flag to indicate if image should be generated at current age
-  generatedImages: { age: number; imageBase64?: string; imageUrl?: string }[]; // Store generated images data
+  generatedImages: { age: number; imageBase64?: string; imageUrl?: string; imageKind?: 'sample' | 'generated' }[]; // Store generated images data
   unlockedImageAges: number[]; // Track ages at which images have been unlocked (for 1-3 age blur removal)
   
   // Streaming state
@@ -81,7 +86,7 @@ interface GameStoreState {
   } | null;
 
   // Actions
-  initializeGame: (options?: { specialRequirements?: string; preloadedState?: InitialStateType }) => Promise<void>;
+  initializeGame: (options?: { specialRequirements?: string; preloadedState?: InitialStateType; starterQuestion?: ApiQuestionType }) => Promise<void>;
   startGame: (player: Player, child: Child, playerDescription: string, childDescription: string) => void;
   continueSavedGame: () => void; // New function to continue a saved game
   loadQuestion: () => Promise<void>; // Now async for fetching
@@ -92,7 +97,7 @@ interface GameStoreState {
   resetToWelcome: () => void; // New function to reset to the welcome screen
   testEnding: () => Promise<void>; // Dev function to test ending screen
   toggleStreaming: () => void; // Toggle streaming mode
-  addGeneratedImage: (age: number, imageData: { imageBase64?: string; imageUrl?: string }) => void; // Store generated image
+  addGeneratedImage: (age: number, imageData: { imageBase64?: string; imageUrl?: string; imageKind?: 'sample' | 'generated' }) => void; // Store generated image
   skipImageGeneration: () => void; // Mark that user has skipped image generation in this session
   unlockImage: (age: number) => void; // Mark that image at specific age has been unlocked
 }
@@ -108,42 +113,15 @@ const generateNarrative = (scenarioState: {
   playerDescription: string;
   childDescription: string;
 }): string => {
-  const playerGenderKey = scenarioState.player.gender === 'male' ? 'father' :
-                         scenarioState.player.gender === 'female' ? 'mother' : 'parent';
-  const childGenderKey = scenarioState.child.gender === 'male' ? 'boy' : 'girl';
-  const childHairColorKey = scenarioState.child.haircolor;
-  const childRaceKey = scenarioState.child.race;
-  
-  const playerDesc = i18n.t(`game.${playerGenderKey}`);
-  const childDesc = i18n.t(`game.${childGenderKey}`);
-  const childHairColorDesc = i18n.t(`game.${childHairColorKey}`);
-  const journeyStart = i18n.t('ui.journeyStart');
-  const readyToBegin = i18n.t('ui.readyToBegin');
-  const childRace = i18n.t(`game.${childRaceKey}`)
-  
-  // Construct the narrative based on current language
-  if (i18n.language === 'en') {
-    return `As a ${playerDesc.toLowerCase()} (${scenarioState.player.age} years old), you are about to begin the journey of raising your child ${scenarioState.child.name} (${childDesc.toLowerCase()}, just born).
+  return `${i18n.t('game.introSentence', { childName: scenarioState.child.name, parentAge: scenarioState.player.age })}
 
 ${scenarioState.playerDescription}
 
 ${scenarioState.childDescription}
 
-${journeyStart}
+${i18n.t('ui.journeyStart')}
 
-${readyToBegin}`;
-  } else {
-    // Chinese version (default)
-    return `作为${playerDesc}（${scenarioState.player.age}岁），你即将开始养育你的孩子${scenarioState.child.name}（${childDesc}，${childHairColorDesc}头发，${childRace}，刚刚出生）的旅程。
-
-${scenarioState.playerDescription}
-
-${scenarioState.childDescription}
-
-${journeyStart}
-
-${readyToBegin}`;
-  }
+${i18n.t('ui.readyToBegin')}`;
 };
 
 // Helper function to save current state to localStorage
@@ -174,9 +152,12 @@ const saveGameState = (state: GameStoreState) => {
       race: state.child.race,
       description: state.childDescription || '',
     },
-    history: state.history,
+    history: state.history.map(entry => ({ ...entry, imageBase64: undefined })),
     currentYear: syncedAge, // Use child.age as the authoritative source
+    specialRequirements: state.specialRequirements,
     activeQuestion: state.currentQuestion,
+    nextQuestion: state.nextQuestion,
+    feedbackText: state.feedbackText,
     finance: state.finance,
     marital: state.marital,
     isSingleParent: state.isSingleParent,
@@ -187,7 +168,7 @@ const saveGameState = (state: GameStoreState) => {
     showEndingSummary: state.showEndingSummary,
     gamePhase: state.gamePhase,
     // Generated images data
-    generatedImages: state.generatedImages,
+    generatedImages: state.generatedImages.filter(image => image.imageUrl).map(image => ({ ...image, imageBase64: undefined })),
   };
   
   logger.debug("Saving game state to localStorage:", stateToStore);
@@ -200,6 +181,7 @@ const saveGameState = (state: GameStoreState) => {
 
 const useGameStore = create<GameStoreState>((set, get) => {
   // Try to load initial state from localStorage
+  let runVersion = 0;
   const savedState = storageService.loadState();
   logger.debug("Loaded state from localStorage:", savedState);
   
@@ -217,6 +199,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
   const initialState: GameStoreData = {
     // ——— 1.1) GLOBAL / UI / INITIALIZATION ————————————————————————————————
     gamePhase: 'uninitialized',
+    specialRequirements: '',
     isLoading: false,
     error: null,
     initialGameNarrative: null,
@@ -283,11 +266,16 @@ const useGameStore = create<GameStoreState>((set, get) => {
       profile: {},
       traits: [],
     };
+    initialState.specialRequirements = savedState.specialRequirements || '';
+    gptService.setSpecialRequirements(initialState.specialRequirements);
     initialState.playerDescription = savedState.player.description;
     initialState.childDescription = savedState.child.description;
     initialState.history = savedState.history;
     initialState.currentAge = authorizedAge; // Use child.age as authoritative source
     initialState.currentQuestion = savedState.activeQuestion;
+    initialState.nextQuestion = savedState.nextQuestion ?? null;
+    initialState.feedbackText = savedState.feedbackText ?? null;
+    initialState.pendingChoice = savedState.pendingChoice ?? null;
     initialState.finance = savedState.finance ?? 5; // Load finance from saved state
     initialState.marital = savedState.marital ?? 5; // Load marital relationship level from saved state
     initialState.isSingleParent = savedState.isSingleParent ?? false; // Load isSingleParent from saved state
@@ -315,11 +303,13 @@ const useGameStore = create<GameStoreState>((set, get) => {
   // ─────────────────────────────────────────────────────────────────────────────
 
   const actions = {
-    initializeGame: async (options?: { specialRequirements?: string; preloadedState?: InitialStateType }) => {
+    initializeGame: async (options?: { specialRequirements?: string; preloadedState?: InitialStateType; starterQuestion?: ApiQuestionType }) => {
+      const thisRun = ++runVersion;
+      cancelGameRequests();
+      set({ specialRequirements: options?.specialRequirements?.trim() || '' });
       // Clear any existing state before initializing a new game
       clearState();
       
-      const startTime = Date.now(); // Record start time for the 2-second delay logic
 
       // Start overall game initialization timing
       performanceMonitor.startTiming('game-initialization-total', 'local', {
@@ -350,6 +340,8 @@ const useGameStore = create<GameStoreState>((set, get) => {
           showEndingSummary: false,
           pendingChoice: null, // Make sure to clear pendingChoice as well
           isSingleParent: false, // Clear isSingleParent
+          generatedImages: [], generatedImageAges: [], unlockedImageAges: [],
+          hasSkippedImageGeneration: false, shouldGenerateImage: false,
         }));
       });
       
@@ -402,17 +394,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
           );
         }
 
-        // If a preloaded state was used, ensure a minimum 2-second loading display
-        if (options?.preloadedState) {
-          const elapsedTime = Date.now() - startTime;
-          const remainingTime = 2000 - elapsedTime;
-          if (remainingTime > 0) {
-            await performanceMonitor.timeAsync('artificial-delay', 'local', async () => {
-              await new Promise(resolve => setTimeout(resolve, remainingTime));
-            }, { delayMs: remainingTime });
-          }
-        }
-
+        if (thisRun !== runVersion) return;
         // Process the initial state (local processing)
         const processedState = performanceMonitor.timeSync('process-initial-state', 'local', () => {
           // Use finance from the initial scenario state, or default to 5 for LLM-generated states
@@ -449,7 +431,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
             isLoading: false, 
             error: null,
             currentQuestion: null,
-            nextQuestion: null,
+            nextQuestion: options?.starterQuestion ? normalizeQuestion(options.starterQuestion, initialScenarioState.isSingleParent || false) : null,
             showFeedback: true, 
             isEnding: false,
             showEndingSummary: false,
@@ -471,8 +453,10 @@ const useGameStore = create<GameStoreState>((set, get) => {
         performanceMonitor.printReport();
         
       } catch (err) {
+        if (thisRun !== runVersion) return;
         performanceMonitor.endTiming('game-initialization-total');
         logger.error('Error initializing game in store:', err);
+        reportGenerationFailure('start', 0, err);
         const errorMessage = err instanceof Error ? err.message : 'Failed to initialize game data.';
         set(prevState => ({ 
           ...prevState,
@@ -518,154 +502,19 @@ const useGameStore = create<GameStoreState>((set, get) => {
 
     // New function to handle continuing a saved game
     continueSavedGame: () => {
-      logger.debug("Continuing saved game with state:", get());
-      
-      // Check if we're in an error state with any API-related error
-      const currentError = get().error;
-      const pendingChoice = get().pendingChoice;
-      
-      // Check for various types of API errors that need recovery
-      const isAPIError = currentError && (
-        currentError.includes("Failed to fetch") ||
-        currentError.includes("Failed to parse JSON") ||
-        currentError.includes("SyntaxError") ||
-        currentError.includes("Bad escaped character") ||
-        currentError.includes("Failed serverless request") ||
-        currentError.includes("Failed direct API request")
-      );
-      
-      // If there was a pending choice and an error occurred (API likely failed)
-      if (pendingChoice && isAPIError) {
-        logger.debug("Detected pending choice with API error, returning to question state:", currentError);
-        // We need to reload the question so the user can try again
-        const { child, player } = get();
-        
-        if (child && player) {
-          // Reset to the playing state with the last question
-          set(prevState => ({
-            ...prevState,
-            error: null,
-            gamePhase: 'playing' as GamePhase,
-            isLoading: false,
-            showFeedback: false,
-            feedbackText: null,
-            // We don't have the full question, but we can display a message about trying again
-            currentQuestion: {
-              id: pendingChoice.questionId || "recovered-question",
-              question: pendingChoice.questionText,
-              options: [
-                { id: pendingChoice.optionId, text: pendingChoice.optionText, cost: 0 },
-                // Provide recovery options
-                { id: "retry", text: i18n.t('messages.retryChoice'), cost: 0 },
-                { id: "reload", text: i18n.t('messages.reloadGame'), cost: 0 }
-              ],
-              isExtremeEvent: false
-            },
-          }));
-          
-          // Update handler for selectOption to handle the recovery options
-          return;
-        }
-      } else if (isAPIError) {
-        logger.debug("Detected API error after refresh, resetting to question state:", currentError);
-        // If we have a current age but encountered an API error, we need to reset to the question state
-        const { child, player } = get();
-        
-        if (child && player) {
-          // Reset to the playing state so user can make their choice again
-          set(prevState => ({
-            ...prevState,
-            error: null,
-            gamePhase: 'playing' as GamePhase,
-            isLoading: false,
-            showFeedback: false,
-            feedbackText: null,
-          }));
-          
-          // Reload the question for the current age
-          get().loadQuestion();
-          return;
-        }
-      }
-      
-      // If we have a current question, go to playing phase
-      if (get().currentQuestion) {
-        set(prevState => ({ 
-          ...prevState,
-          gamePhase: 'playing' as GamePhase, 
-          showFeedback: false,
-          isLoading: false,
-          error: null // Clear any errors
-        }));
-        logger.debug("Continuing to playing phase with existing question");
-      } 
-      // If we have feedback text to show but no question (and it's not an error message)
-      else if (get().feedbackText && 
-               typeof get().feedbackText === 'string' && 
-               !isAPIError) {
-        set(prevState => ({
-          ...prevState,
-          gamePhase: 'feedback' as GamePhase,
-          showFeedback: true,
-          isLoading: false,
-          error: null // Clear any errors
-        }));
-        logger.debug("Continuing to feedback phase with existing feedback");
-      }
-      // If we're at the initial welcome phase with saved data
-      else if (get().player && get().child) {
-        // First check if we have a beginning narrative in history
-        const initialStoryEntry = get().history.find(h => h.question === "游戏开始" || h.question === "Game Start");
-        
-        if (initialStoryEntry) {
-          // When showing the initial story, ensure we preserve the saved age information
-          // Don't reset to age 1 if we have a saved game with a higher age
-          const currentState = get();
-          const shouldShowInitialStory = currentState.history.length === 1 && initialStoryEntry.age === 1;
-          
-          if (shouldShowInitialStory) {
-            // This is truly the beginning of the game - show initial narrative
-            const newState = {
-              gamePhase: 'feedback' as GamePhase,
-              showFeedback: true,
-              feedbackText: initialStoryEntry.outcome,
-              isLoading: false,
-              error: null // Clear any errors
-            };
-            set(prevState => ({ ...prevState, ...newState }));
-            logger.debug("Continuing with initial narrative for new game");
-          } else {
-            // This is a saved game with progress - determine appropriate feedback or question
-            // Look for the most recent history entry to show appropriate feedback
-            const mostRecentEntry = currentState.history[currentState.history.length - 1];
-            
-            if (mostRecentEntry && mostRecentEntry.outcome) {
-              // Show the most recent outcome as feedback
-              const newState = {
-                gamePhase: 'feedback' as GamePhase,
-                showFeedback: true,
-                feedbackText: mostRecentEntry.outcome,
-                isLoading: false,
-                error: null // Clear any errors
-              };
-              set(prevState => ({ ...prevState, ...newState }));
-              logger.debug(`Continuing saved game with most recent feedback for age ${mostRecentEntry.age}`);
-            } else {
-              // No feedback available, load question for current age
-              logger.debug("No recent feedback found - loading question for current age");
-              set(prevState => ({ ...prevState, error: null }));
-              get().loadQuestion();
-            }
-          }
+      const state = get();
+      if (!state.player || !state.child) return;
+      if (state.showEndingSummary && state.endingSummaryText) {
+        set({ gamePhase: 'summary', isLoading: false, error: null });
+      } else if (state.currentQuestion) {
+        set({ gamePhase: 'playing', isLoading: false, showFeedback: false, error: null, pendingChoice: null });
+      } else {
+        const last = state.history[state.history.length - 1];
+        if (state.feedbackText || (last?.age === state.child.age && last.outcome)) {
+          set({ gamePhase: 'feedback', showFeedback: true, isLoading: false, error: null, feedbackText: state.feedbackText || last.outcome });
         } else {
-          // Need to get a question - transition to playing
-          logger.debug("No narratives or questions found - loading question for current age");
-          set(prevState => ({ ...prevState, error: null }));
-          get().loadQuestion();
+          void (state.enableStreaming ? state.loadQuestionStreaming() : state.loadQuestion());
         }
-      }
-      else {
-        logger.warn("continueSavedGame: No valid saved state to continue");
       }
     },
 
@@ -686,9 +535,16 @@ const useGameStore = create<GameStoreState>((set, get) => {
 
       // Special handling for initial game state - when we have just initialized the game
       // and we're showing the initial narrative (at age 1)
-      if (history.length === 1 && history[0].question === "游戏开始") { 
+      if (history.length === 1 && (history[0].question === "游戏开始" || history[0].question === "Game Start")) {
           logger.debug("DEBUG: Entered initial narrative block in continueGame"); // New Log
           logger.debug("Continuing from initial narrative to first question");
+          if (preloadedNextQuestion) {
+            set(prevState => ({ ...prevState, showFeedback: false, feedbackText: null, currentQuestion: preloadedNextQuestion,
+              nextQuestion: null, isLoading: false, error: null, gamePhase: 'playing' as GamePhase }));
+            saveGameState(get());
+            storageService.resetGiveUpStreak();
+            return;
+          }
           // Load first question (for age 1)
           try {
             // Reset player and child in localStorage to make sure we're working with the most up-to-date data
@@ -741,7 +597,6 @@ const useGameStore = create<GameStoreState>((set, get) => {
 
       // Logic for subsequent continues (after actual game questions)
       if (isEnding || currentChildAge >= 17) { // Game ends after age 17 event (becomes 18)
-        track('Game Completed')
         logger.debug("Ending the game and generating summary");
         set(prevState => ({ ...prevState, gamePhase: 'ending_game', isLoading: true, error: null, showFeedback: false, feedbackText: null }));
         try {
@@ -762,6 +617,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
             marital: get().marital,
           };
           const summary = await gptService.generateEnding(fullGameStateForApi);
+          if (get().child !== child) return;
           const newState = {
             endingSummaryText: summary,
             showEndingSummary: true,
@@ -774,10 +630,16 @@ const useGameStore = create<GameStoreState>((set, get) => {
           };
           set(prevState => ({ ...prevState, ...newState }));
           saveGameState(get());
+          track('Game Completed');
+          const { anonId, kidId } = usePaymentStore.getState();
+          if (anonId && kidId) void logEvent(anonId, kidId, 'story_completed', { age: 18 });
         } catch (err) {
+          if (get().child !== child) return;
           logger.error('Error generating ending summary in store:', err);
+          reportGenerationFailure('ending', 18, err);
           const errorMessage = err instanceof Error ? err.message : 'Failed to generate ending.';
-          set(prevState => ({ ...prevState, gamePhase: 'summary', error: errorMessage, isLoading: false, showEndingSummary: true, endingSummaryText: i18n.t('messages.errorGeneratingSummary') }));
+          set(prevState => ({ ...prevState, gamePhase: 'feedback', error: errorMessage, isLoading: false, showFeedback: true, feedbackText: i18n.t('messages.summaryRetry'), isEnding: true }));
+          saveGameState(get());
         }
       } else {
         // Not ending, advance age and load next question.
@@ -846,6 +708,9 @@ const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     resetToWelcome: () => {
+      runVersion++;
+      cancelGameRequests();
+      gptService.setSpecialRequirements(undefined);
       logger.debug("Resetting to welcome screen");
       // Clear localStorage state
       clearState();
@@ -859,6 +724,7 @@ const useGameStore = create<GameStoreState>((set, get) => {
       // Reset the store state to welcome, but don't initialize a new game yet
       useGameStore.setState({
         gamePhase: 'welcome',
+        specialRequirements: '',
         player: null,
         child: null,
         playerDescription: null,
@@ -876,6 +742,9 @@ const useGameStore = create<GameStoreState>((set, get) => {
         isEnding: false,
         showEndingSummary: false,
         pendingChoice: null,
+        finance: 5, marital: 5, isSingleParent: false,
+        generatedImages: [], generatedImageAges: [], unlockedImageAges: [],
+        hasSkippedImageGeneration: false, shouldGenerateImage: false,
         // Keep streaming preferences
         isStreaming: false,
         streamingContent: '',
@@ -1036,27 +905,8 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
         };
         
         logger.debug("Making API call to fetch question for age:", child.age);
-        let question;
-        try {
-          question = await gptService.generateQuestion(fullGameStateForApi);
-          logger.debug("Successfully received question from API:", question);
-        } catch (apiError) {
-          logger.error("API error when fetching question:", apiError);
-          question = {
-            id: `fallback-${Date.now()}`,
-            question: i18n.language === 'en' ? 
-              `Your ${child.age}-year-old child ${child.name} is growing up and needs your guidance now.` :
-              `你的${child.age}岁孩子${child.name}正在成长，现在需要你的指导。`,
-            options: [
-              { id: "option1", text: i18n.t('messages.listenToChild'), cost: 0 },
-              { id: "option2", text: i18n.t('messages.giveGuidance'), cost: 0 },
-              { id: "option3", text: i18n.t('messages.encourageThinking'), cost: 0 }
-            ],
-            isExtremeEvent: false
-          };
-          logger.debug("Using fallback question:", question);
-        }
-        
+        const question = await gptService.generateQuestion(fullGameStateForApi);
+        if (get().child !== child) return;
         const newState = {
           currentQuestion: question,
           nextQuestion: null, 
@@ -1069,7 +919,9 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
         set(prevState => ({ ...prevState, ...newState }));
         saveGameState(get());
       } catch (err) {
+          if (get().child !== child) return;
           logger.error('Error in loadQuestion function:', err);
+          reportGenerationFailure('question', child.age, err);
           const errorMessage = err instanceof Error ? err.message : 'Failed to load question.';
           set(prevState => ({ 
             ...prevState,
@@ -1090,6 +942,7 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
     },
 
     selectOption: async (optionId: string) => {
+      if (get().isLoading || get().gamePhase !== 'playing') return;
       const { currentQuestion, player, child, playerDescription, childDescription, history, endingSummaryText: est_store, currentQuestion: cQ_store, feedbackText: ft_store, isSingleParent } = get();
       if (!currentQuestion || !player || !child) {
         set(prevState => ({ ...prevState, error: "Cannot select option: Missing data.", gamePhase: 'playing', isLoading: false }));
@@ -1125,75 +978,12 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
           return;
       }
 
-      // Compute the raw finance change (cost or gain) for the chosen option
-      let financeDelta = selectedOption.financeDelta || selectedOption.cost || 0;
+      const choiceStats = applyChoiceStats(get(), selectedOption, child.age);
+      set({ gamePhase: 'generating_outcome', isLoading: true, error: null,
+        pendingChoice: { questionId: currentQuestion.id, optionId: selectedOption.id,
+          questionText: currentQuestion.question, optionText: selectedOption.text } });
+      saveGameState(get());
 
-      // Prevent wealth deduction (negative financeDelta) until the child is older than 5
-      if (child.age <= 5 && financeDelta < 0) {
-        logger.debug(`Skipping finance deduction of ${financeDelta} because child age (${child.age}) ≤ 5`);
-        financeDelta = 0;
-      }
-      const maritalDelta = selectedOption.maritalDelta || 0;
-      
-      const newFinance = Math.max(0, Math.min(10, get().finance + financeDelta));
-      const newMarital = Math.max(0, Math.min(10, get().marital + maritalDelta));
-      
-      const wasBankrupt = get().finance === 0;
-      const isNowBankrupt = newFinance === 0;
-
-      logger.info(`💰 Finance: ${get().finance} + ${financeDelta} = ${newFinance}`);
-      logger.info(`💕 Marital: ${get().marital} + ${maritalDelta} = ${newMarital}`);
-
-      // Check for bankruptcy recovery
-      if (wasBankrupt && (selectedOption as any).isRecovery) {
-        const recoveredFinance = Math.max(3, newFinance + 2); // Recover to at least level 3
-        logger.info(`🎉 Player recovered from bankruptcy! Finance improved from ${newFinance} to ${recoveredFinance}`);
-        
-        set(prevState => ({ 
-          ...prevState, 
-          finance: recoveredFinance,
-          marital: newMarital, // Still apply marital delta during recovery
-          gamePhase: 'generating_outcome', 
-          isLoading: true,
-          isStreaming: true,
-          streamingContent: '',
-          streamingType: 'outcome',
-          error: null 
-        }));
-        
-        logger.debug(`Bankruptcy recovery: Finance set to ${recoveredFinance}, Marital set to ${newMarital}`);
-      } else {
-        if (newFinance === 0 && !wasBankrupt) {
-          logger.warn(`Bankruptcy reached! Finance dropped to 0`);
-        }
-
-        set(prevState => ({ 
-          ...prevState, 
-          finance: newFinance,
-          marital: newMarital,
-          gamePhase: 'generating_outcome', 
-          isLoading: true,
-          isStreaming: true,
-          streamingContent: '',
-          streamingType: 'outcome',
-          error: null 
-        }));
-        
-        logger.debug(`Finance updated: ${get().finance} + ${financeDelta} = ${newFinance}. Marital updated: ${get().marital} + ${maritalDelta} = ${newMarital}. Is Bankrupt: ${isNowBankrupt}`);
-      }
-
-      // Save intermediate state
-      const intermediateState = {
-        ...get(),
-        pendingChoice: {
-          questionId: currentQuestion.id,
-          optionId: selectedOption.id,
-          questionText: currentQuestion.question,
-          optionText: selectedOption.text
-        }
-      };
-      saveGameState(intermediateState);
-      
       try {
         const eventAge = child.age; 
         const fullGameStateForApi: ApiGameState = {
@@ -1206,14 +996,15 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
           currentQuestion: cQ_store,
           feedbackText: ft_store,
           isSingleParent: isSingleParent,
-          finance: get().finance,
-          marital: get().marital,
+          finance: choiceStats.finance,
+          marital: choiceStats.marital,
         };
         const result = await gptService.generateOutcomeAndNextQuestion(
           fullGameStateForApi,
           currentQuestion.question,
           selectedOption.text
         );
+        if (get().child !== child || get().currentQuestion !== currentQuestion) return;
         const newHistoryEntry: HistoryEntry = {
           age: eventAge, 
           question: currentQuestion.question,
@@ -1229,6 +1020,7 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
         logger.debug(`Updated history: Removed entry for age ${eventAge} if it existed, added new entry`);
         
         const newState = {
+          ...choiceStats,
           feedbackText: result.outcome,
           nextQuestion: result.nextQuestion || null,
           isEnding: result.isEnding || false,
@@ -1254,69 +1046,22 @@ Thank you for your dedication. This parenting journey has come to a beautiful co
           });
         }
       } catch (err) {
+        if (get().child !== child || get().currentQuestion !== currentQuestion) return;
         logger.error('Error generating outcome in store:', err);
-        const errorMessage = err instanceof Error ? err.message : 'Failed to process selection.';
-        set(prevState => ({ 
-          ...prevState,
-          gamePhase: 'feedback', 
-          error: errorMessage, 
-          isLoading: false, 
-          showFeedback: true, 
-          feedbackText: i18n.t('messages.processChoiceError', { errorMessage })
-        }));
+        reportGenerationFailure('choice', child.age, err);
+        set({ gamePhase: 'playing', error: i18n.t('messages.choiceRetry'), isLoading: false,
+          showFeedback: false, feedbackText: null, pendingChoice: null });
+        saveGameState(get());
       }
     },
 
-    addGeneratedImage: (age: number, imageData: { imageBase64?: string; imageUrl?: string }) => {
-      console.log('🔍 imageData addGeneratedImage called with age:', age, 'imageData:', imageData);
-      console.log('📊 imageData has imageBase64?', !!imageData.imageBase64);
-      console.log('🔗 imageData has imageUrl?', !!imageData.imageUrl);
-      
-      set(prevState => {
-        console.log('📝 imageData Current history length:', prevState.history.length);
-        
-        // Find the history entry with the matching age and update it
-        const updatedHistory = [...prevState.history];
-        const targetIndex = updatedHistory.findIndex(entry => entry.age === age);
-        
-        if (targetIndex >= 0) {
-          console.log('📋 imageData Found history entry at index', targetIndex, 'for age', age, ':', updatedHistory[targetIndex]);
-          
-          // For localStorage optimization, only store imageUrl, never imageBase64
-          const optimizedImageData = imageData.imageUrl 
-            ? { imageUrl: imageData.imageUrl } 
-            : {}; // Don't store anything if no imageUrl
-          
-          updatedHistory[targetIndex] = { 
-            ...updatedHistory[targetIndex], 
-            ...optimizedImageData 
-          };
-          
-          console.log('✅ imageData History entry after update:', updatedHistory[targetIndex]);
-          console.log('🖼️ imageData Updated entry has imageBase64?', !!updatedHistory[targetIndex].imageBase64);
-          console.log('🔗 imageData Updated entry has imageUrl?', !!updatedHistory[targetIndex].imageUrl);
-        } else {
-          console.warn('⚠️ imageData No history entry found for age:', age);
-        }
-        
-        const newState = {
-          ...prevState,
-          history: updatedHistory,
-          // Keep the generatedImages array for backward compatibility, also optimize storage
-          generatedImages: [...prevState.generatedImages, { 
-            age, 
-            imageBase64: imageData.imageUrl ? undefined : imageData.imageBase64,
-            imageUrl: imageData.imageUrl 
-          }]
-        };
-        
-        console.log('💾 imageData New state history:', newState.history);
-        return newState;
-      });
-      
-      console.log('💿 imageData Saving game state...');
+    addGeneratedImage: (age: number, imageData: { imageBase64?: string; imageUrl?: string; imageKind?: 'sample' | 'generated' }) => {
+      const imageKind = imageData.imageKind || 'generated';
+      set(state => ({ ...state,
+        history: state.history.map(entry => entry.age === age && imageData.imageUrl ? { ...entry, imageUrl: imageData.imageUrl, imageKind } : entry),
+        generatedImages: [...state.generatedImages.filter(image => image.age !== age), { age, ...imageData, imageKind }],
+      }));
       saveGameState(get());
-      console.log('✅ imageData Game state saved');
     },
 
     skipImageGeneration: () => {

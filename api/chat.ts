@@ -1,19 +1,27 @@
 import net from 'node:net';
+import { createGenerationTelemetry } from './generationTelemetry';
+import { normalizeInitialResponse } from '../src/utils/normalizeGameResponse';
+import { parseGameJson } from '../shared/gameJson';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
+import { ARK_BASE_URL, arkApiKey, fallbackStoryModel, premiumStoryModel, storyModel } from './models';
 import { matchBlockedPattern } from './abuseFilter';
+import { BillingError, reserveGeneration, finishGeneration } from './generationBilling';
+import { PREMIUM_TURN_CREDIT_COST } from '../shared/economy';
+import { prepareChatMessages } from '../shared/chatMessages';
+import { normalizeQuestion } from '../src/utils/normalizeQuestion';
 
 // Node abandons each address after 250ms by default; the Beijing Ark host can take longer.
 net.setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 
 // Allow up to ~2 minutes so volcengine's server-side queue (X-Ark-Max-Wait-Timeout-Ms,
-// configured to 60s below) plus the actual model response time still fits.
+// configured to 20s below) plus the actual model response time still fits.
 export const config = { maxDuration: 120 };
 
 // Volcengine Ark queue wait. When set, Ark queues the request server-side for up
 // to this many ms instead of immediately returning 429 under TPM pressure.
 // Keep this < maxDuration so the function still has time for the model response.
-const VOLCENGINE_QUEUE_WAIT_MS = 60_000;
+const VOLCENGINE_QUEUE_WAIT_MS = 20_000;
 
 // Retry policy for volcengine 429s (modeled on the tenacity example in the Ark docs:
 // wait_random_exponential(min=1, max=60), stop_after_attempt(6)). Caps adjusted so
@@ -43,6 +51,12 @@ interface ModelProvider {
   model: string;
 }
 
+interface ModelResponse {
+  choices: { message: { content: string }; finish_reason?: string }[];
+  usage?: unknown;
+  [key: string]: unknown;
+}
+
 interface RequestBody {
   messages: ChatMessage[];
   provider?: 'openai' | 'deepseek' | 'volcengine' | 'gemini-flash' | 'gemini-pro' | 'gpt5';
@@ -59,13 +73,6 @@ const getProvider = (providerName: string): ModelProvider => {
         apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY || '',
         model: 'gpt-4o-mini',
       };
-    case 'gpt5':
-      return {
-        name: 'openai',
-        apiUrl: 'https://api.openai.com/v1/chat/completions',
-        apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY || '',
-        model: 'gpt-5-mini-2025-08-07',
-      };
     case 'deepseek':
       return {
         name: 'deepseek',
@@ -80,35 +87,58 @@ const getProvider = (providerName: string): ModelProvider => {
         apiKey: process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '',
         model: 'gemini-2.5-flash',
       };
-    case 'gemini-pro': // legacy client alias for premium stories
+    case 'gemini-pro':
+    case 'gpt5': // Retain old premium aliases for saved clients.
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        model: process.env.VOLCENGINE_PREMIUM_MODEL || 'doubao-seed-2-1-pro-260915',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
+        model: premiumStoryModel(),
       };
     case 'volcengine':
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.ARK_API_KEY || process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        // doubao-seed-2-0-lite-260215 was closed by Ark on 2026-10-23, which broke
-        // every story request. Seed 2.1 Lite passed 20/20 raw schema checks.
-        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
+        // Server-owned model selection; callers cannot spend against arbitrary
+        // model IDs. Keep reasoning off for short, interactive game turns.
+        model: storyModel(),
       };
     default:
       return {
         name: 'volcengine',
-        apiUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-        apiKey: process.env.VOLCENGINE_LLM_API_KEY || process.env.VITE_VOLCENGINE_LLM_API_KEY || '',
-        model: process.env.VOLCENGINE_CHAT_MODEL || 'doubao-seed-2-1-lite-260915',
+        apiUrl: `${ARK_BASE_URL}/chat/completions`,
+        apiKey: arkApiKey(),
+        model: storyModel(),
       };
   }
 };
 
+
+function normalizePaidContent(data: ModelResponse) {
+  const content = data.choices?.[0]?.message?.content;
+  if (!content || data.choices[0].finish_reason === 'length') throw new Error('incomplete_generation');
+  const parsed = parseGameJson(content);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) throw new Error('invalid_generation');
+  if (typeof parsed.question === 'string') Object.assign(parsed, normalizeQuestion(parsed));
+  else if (typeof parsed.outcome === 'string' && parsed.outcome.trim()) {
+    if (parsed.nextQuestion) parsed.nextQuestion = normalizeQuestion(parsed.nextQuestion);
+  } else if (parsed.player && parsed.child && typeof parsed.playerDescription === 'string' && typeof parsed.childDescription === 'string') {
+    Object.assign(parsed, normalizeInitialResponse(parsed));
+  } else if (!['child_status_at_18', 'parent_evaluation', 'future_outlook'].every(field => typeof parsed[field] === 'string' && parsed[field].trim())) {
+    throw new Error('invalid_generation');
+  }
+  data.choices[0].message.content = JSON.stringify(parsed);
+}
+
 // CORS applied per request using applyCors
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  let telemetry: ReturnType<typeof createGenerationTelemetry> | undefined;
+  const disconnected = new AbortController();
+  res.once?.('close', () => { if (!res.writableEnded) { disconnected.abort(); telemetry?.disconnect(); } });
+  let billingJob: Awaited<ReturnType<typeof reserveGeneration>> | undefined;
+  let billingSettled = false;
   // Add security headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -127,7 +157,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     applyCors(req, res);
     if (!rateLimit(req, res, 'chat', 60)) return; // ~60 req/min per IP
-    const { messages, provider = 'volcengine', streaming = false }: RequestBody = req.body;
+    const { messages, provider = 'volcengine', streaming = false }: RequestBody = req.body || {};
 
     // Input validation
     if (!messages || !Array.isArray(messages)) {
@@ -140,7 +170,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     for (const message of messages) {
-      if (!message.role || !message.content) {
+      if (!message || !message.role || !message.content) {
         return res.status(400).json({ error: 'Each message must have role and content' });
       }
       if (!['system', 'user', 'assistant'].includes(message.role)) {
@@ -149,6 +179,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (typeof message.content !== 'string' || message.content.length > 20000) {
         return res.status(400).json({ error: 'Message content must be a string under 20000 characters' });
       }
+    }
+    if (messages.reduce((total, message) => total + message.content.length, 0) > 60000) {
+      return res.status(400).json({ error: 'Prompt is too large' });
     }
 
     // The client's session-init call is fire-and-forget, so this is the gate
@@ -167,19 +200,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const normalizedProvider = provider === 'gpt5' ? 'gemini-pro' : provider;
+    if (process.env.NODE_ENV !== 'development' && ['openai', 'deepseek', 'gemini-flash'].includes(normalizedProvider)) {
+      return res.status(400).json({ error: 'provider_not_available' });
+    }
     const providerConfig = getProvider(normalizedProvider);
     
     if (!providerConfig.apiKey) {
       return res.status(500).json({ error: `API key not configured for ${provider}` });
     }
+    const premium = normalizedProvider === 'gemini-pro';
+    const sendResult = (data: ModelResponse) => {
+      if (res.destroyed || res.writableEnded) return;
+      if (streaming) {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: data.choices[0].message.content }, finish_reason: 'stop' }], usage: data.usage })}\n\n`);
+        res.end('data: [DONE]\n\n');
+      } else res.status(200).json(data);
+    };
+    if (premium) {
+      billingJob = await reserveGeneration(req, PREMIUM_TURN_CREDIT_COST, { kind: 'premium_chat', messages, model: providerConfig.model });
+      if (billingJob.replay) return sendResult(billingJob.replay);
+    }
 
     // Prepare request body
     const supportsTemperature = true;
-    let requestBody: any = {
+    let requestBody: Record<string, unknown> = {
       model: providerConfig.model,
-      messages: messages,
+      messages: prepareChatMessages(messages),
       ...(supportsTemperature ? { temperature: 0.7 } : {}),
-      ...(streaming ? { stream: true } : {}),
+      max_tokens: 2048,
+      // Premium responses are settled before delivery. Standard play retains
+      // true streaming, while paid retries can replay one persisted result.
+      ...(streaming && !premium ? { stream: true } : {}),
     };
 
     // Add provider-specific parameters
@@ -197,10 +250,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         max_tokens: 2048,
       };
     } else if (providerConfig.name === 'volcengine') {
-      // Seed models have a built-in reasoning step that adds ~20s/turn.
-      // We disable it because game responses are short and don't benefit, and
-      // we force json_object output because the model emits invalid `+1` integers
-      // when reasoning is off.
+      // Short game turns use bounded output and structured JSON without reasoning.
       requestBody = {
         ...requestBody,
         max_tokens: 2048,
@@ -221,20 +271,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : {}),
     });
 
+    telemetry = createGenerationTelemetry('chat', providerConfig.model);
+    if (streaming && !premium && providerConfig.name === 'volcengine') requestBody.stream_options = { include_usage: true };
+
     // Make request to AI provider (with volcengine-specific retry on 429).
+    const premiumDeadline = premium ? AbortSignal.timeout(38_000) : undefined;
     let response: Response;
     let lastErrorText = '';
     let lastErrorCode: string | undefined;
     const maxAttempts = providerConfig.name === 'volcengine' ? VOLCENGINE_MAX_ATTEMPTS : 1;
-    let attempt = 0;
-    let fallbackUsed = false;
-    const fallbackModel = process.env.VOLCENGINE_FALLBACK_MODEL || 'doubao-seed-character-260628';
+    let attempt = 0, fallbackUsed = false;
+    const fallbackModel = fallbackStoryModel();
 
     while (true) {
+      telemetry.attempt();
       response = await fetch(providerConfig.apiUrl, {
         method: 'POST',
         headers: buildHeaders(),
         body: JSON.stringify(requestBody),
+        signal: premium ? AbortSignal.any([AbortSignal.timeout(30000), premiumDeadline!]) : AbortSignal.any([AbortSignal.timeout(30000), disconnected.signal]),
       });
 
       if (response.ok) break;
@@ -260,13 +315,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         lastErrorText,
       );
 
-      // A retired or unavailable model must never take the whole game down again.
-      // Premium is not silently downgraded.
-      if (normalizedProvider === 'volcengine' && !fallbackUsed && fallbackModel !== requestBody.model &&
-        (response.status === 503 || ['InvalidEndpoint.ClosedEndpoint', 'InvalidEndpoint.NotFound', 'ModelNotOpen', 'ModelNotFound'].includes(lastErrorCode || ''))) {
-        fallbackUsed = true;
-        console.error(`Primary story model ${requestBody.model} unavailable; falling back to ${fallbackModel}`);
-        requestBody.model = fallbackModel;
+      // Free play can move to the separately tested backup model when the primary
+      // endpoint is retired, unavailable or rate limited. Premium is never silently
+      // downgraded; its reservation is refunded on an unavailable premium endpoint.
+      if (!premium && providerConfig.name === 'volcengine' && !fallbackUsed &&
+        fallbackModel !== providerConfig.model && attempt < maxAttempts - 1 &&
+        ([429, 503].includes(response.status) || ['InvalidEndpoint.ClosedEndpoint', 'InvalidEndpoint.NotFound', 'ModelNotOpen', 'ModelNotFound'].includes(lastErrorCode || ''))) {
+        fallbackUsed = true; attempt++;
+        providerConfig.model = fallbackModel; requestBody.model = fallbackModel;
+        telemetry.fallback(fallbackModel);
         continue;
       }
 
@@ -287,6 +344,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (!response.ok) {
+      if (billingJob) { await finishGeneration(billingJob, false); billingSettled = true; }
       return res.status(response.status).json({
         error: `Failed request to ${normalizedProvider}: ${response.statusText}`,
         code: lastErrorCode,
@@ -294,6 +352,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
+    if (premium) {
+      let data = await response.json();
+      telemetry.usage(data.usage);
+      for (let repair = 0; ; repair++) {
+        try { normalizePaidContent(data); break; }
+        catch (error) {
+          const content = data.choices?.[0]?.message?.content;
+          if (repair > 0 || providerConfig.name !== 'volcengine' || !content ||
+            data.choices[0].finish_reason !== 'stop' || premiumDeadline?.aborted) throw error;
+          // Correct one malformed provider result inside this same reservation.
+          // The customer pays once, only after a complete valid result exists.
+          telemetry.attempt();
+          response = await fetch(providerConfig.apiUrl, {
+            method: 'POST', headers: buildHeaders(),
+            body: JSON.stringify({ ...requestBody, messages: [
+              ...prepareChatMessages(messages), { role: 'assistant', content },
+              { role: 'user', content: 'Correct the previous response to match the requested JSON structure exactly. Return one complete JSON object only, in the requested language. Keep all required fields and four complete options for each question.' },
+            ] }), signal: AbortSignal.any([AbortSignal.timeout(30000), premiumDeadline!]),
+          });
+          if (!response.ok) throw new Error('premium_repair_failed');
+          data = await response.json();
+          telemetry.usage(data.usage, true);
+        }
+      }
+      await finishGeneration(billingJob!, true, data);
+      billingSettled = true;
+      telemetry.success(data.choices?.[0]?.finish_reason);
+      return sendResult(data);
+    }
     if (streaming) {
       // Handle streaming response
       res.setHeader('Content-Type', 'text/event-stream');
@@ -311,6 +398,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (done) break;
 
             const chunk = decoder.decode(value, { stream: true });
+            telemetry.chunk(chunk);
             res.write(chunk);
           }
         } finally {
@@ -318,10 +406,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
+      telemetry.success();
       res.end();
     } else {
       // Handle regular response
       const data = await response.json();
+      telemetry.usage(data.usage); telemetry.success(data.choices?.[0]?.finish_reason);
       
       applyCors(req, res);
       
@@ -329,8 +419,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
   } catch (error) {
+    if (billingJob && !billingJob.replay && !billingSettled) {
+      try { await finishGeneration(billingJob, false); }
+      catch { return res.status(503).json({ error: 'credits_unavailable' }); }
+    }
+    if (res.destroyed || disconnected.signal.aborted) return;
+    if (error instanceof BillingError) return res.status(error.status).json({ error: error.message });
     console.error('Serverless function error:', error);
     
+    if (res.headersSent) {
+      if (!res.writableEnded) res.end(`event: error\ndata: ${JSON.stringify({ error: 'generation_interrupted' })}\n\n`);
+      return;
+    }
+
     // CORS headers for errors
     applyCors(req, res);
     
@@ -338,5 +439,5 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: 'Internal server error',
       message: error instanceof Error ? error.message : 'Unknown error'
     });
-  }
+  } finally { telemetry?.finish(); }
 }

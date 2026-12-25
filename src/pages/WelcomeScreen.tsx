@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   Card,
   CardContent,
@@ -30,7 +30,8 @@ import { setGameStyle as setGPTGameStyle } from '../services/gptServiceUnified';
 import { initSession } from '../services/eventLogger';
 import { usePaymentStore } from '../stores/usePaymentStore';
 import GalleryCarousel from '../components/GalleryCarousel';
-import { SCENARIOS } from '../data/scenarios';
+import { SCENARIOS, QUICK_PICKS, scenarioPrompt, type Scenario } from '../data/scenarios';
+import { starterQuestion } from '../data/starterQuestions';
 
 interface WelcomeScreenProps {
   onStartLoading?: () => void;
@@ -109,6 +110,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
   
   // Add state for special requirements input
   const [specialRequirements, setSpecialRequirements] = useState('');
+  const startingRef = useRef(false);
+  const [isStarting, setIsStarting] = useState(false);
   
   // ─────────────────────────────────────────────
   // Game style selection state
@@ -136,8 +139,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
     const scenarioId = new URLSearchParams(window.location.search).get('scenario');
     if (scenarioId && SCENARIOS[scenarioId]) {
       const s = SCENARIOS[scenarioId];
-      const useZh = i18n.language === 'zh' && s.promptZh;
-      setSpecialRequirements(useZh ? (s.promptZh as string) : s.promptEn);
+      setSpecialRequirements(scenarioPrompt(s, i18n.language));
       setGameStyle(s.style);
       try { track('Scenario Prefill', { id: scenarioId }); } catch (_) { /* ignore */ }
     }
@@ -186,6 +188,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
 
   // Handle starting a new game
   const handleStartNewGame = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setIsStarting(true);
+    try {
     // Ensure we have an anonymous ID before starting the session so that
     // all subsequent choice events are properly logged.
     let currentAnonId = anonId;
@@ -198,11 +204,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
     const kidId = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : Math.random().toString(36).slice(2);
     setKidId(kidId);
 
-    // Initialise session row in the database and wait for completion so that
-    // subsequent choice events & flag updates are guaranteed to have a matching row.
+    // Start analytics alongside the game so it cannot hold up the first scene.
     if (currentAnonId) {
       try {
-        await initSession(currentAnonId, kidId, gameStyle, specialRequirements || null, { lang: i18n.language });
+        void initSession(currentAnonId, kidId, gameStyle, specialRequirements || null, { lang: i18n.language });
       } catch (e) {
         if (import.meta.env.DEV) {
           console.warn('[WelcomeScreen] initSession failed (non-blocking)', e);
@@ -275,7 +280,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
           const randomIndex = Math.floor(Math.random() * filteredStates.length);
           const selectedState = filteredStates[randomIndex];
           logger.info("Selected pre-generated state:", selectedState, fallbackUsed ? "(using fallback)" : "");
-          initializeGame({ preloadedState: selectedState });
+          // Skip the wait for the first model reply when the default setup is used.
+          const startsInstantly = gameStyle === 'realistic' && !fallbackUsed;
+          await initializeGame({ preloadedState: selectedState,
+            ...(startsInstantly ? { starterQuestion: starterQuestion(currentLanguage, selectedState.child.name) } : {}) });
         } else {
           logger.warn("No pre-generated states found or array is empty, falling back to dynamic generation.");
 
@@ -290,15 +298,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
           }
 
           if (genderRequirement) {
-            initializeGame({ specialRequirements: genderRequirement });
+            await initializeGame({ specialRequirements: genderRequirement });
           } else {
-            initializeGame({});
+            await initializeGame({});
           }
         }
       } catch (error) {
         logger.error("Error loading or using pre-generated states:", error);
         // Fallback to default generation in case of error
-        initializeGame({}); 
+        await initializeGame({});
       }
     } else {
       // Combine gender requirement (if any) with user-entered special requirements
@@ -313,8 +321,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
       }
       const combinedRequirements = requirementsParts.join(' ');
       logger.info("Starting a new game with combined special requirements:", combinedRequirements);
-      initializeGame({ specialRequirements: combinedRequirements });
+      await initializeGame({ specialRequirements: combinedRequirements });
     }
+    } finally { startingRef.current = false; setIsStarting(false); }
   };
 
   // New handler for the "Start New Game" button when a saved game exists
@@ -333,28 +342,52 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
     continueSavedGame();
   };
 
+  const styleBeforePick = useRef<GameStyle | null>(null);
+  const pickScenario = (scenario: Scenario) => {
+    const prompt = scenarioPrompt(scenario, i18n.language);
+    if (specialRequirements === prompt) {
+      // Undo the pick completely, including the style it switched on.
+      setSpecialRequirements('');
+      setGameStyle(styleBeforePick.current ?? defaultStyle);
+      styleBeforePick.current = null;
+      return;
+    }
+    styleBeforePick.current ??= gameStyle;
+    setSpecialRequirements(prompt);
+    setGameStyle(scenario.style);
+    setParentGender('random'); // Each scenario already says who the parent is.
+    track('Scenario Picked', { id: scenario.id });
+  };
+
   // Special requirements input field
   const renderSpecialRequirementsInput = () => (
-    <Box sx={{ mb: 4 }}>
-      <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+    <Box sx={{ mb: 2 }}>
+      <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600, textAlign: 'center', color: 'primary.main' }}>
         {t('welcome.specialRequirements')}
       </Typography>
       <TextField
         fullWidth
         multiline
-        rows={3}
+        rows={2}
         placeholder={t('welcome.specialRequirementsPlaceholder')}
         value={specialRequirements}
         onChange={(e) => setSpecialRequirements(e.target.value)}
         variant="outlined"
-        sx={{ mb: 2 }}
+        sx={{ mb: 1 }}
+        inputProps={{ 'aria-label': t('welcome.specialRequirements') }}
       />
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {t('welcome.specialRequirementsDesc')}
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+        {t('welcome.quickPickTitle')}
       </Typography>
-      <Typography variant="body1">
-        {t('welcome.readyToStart')}
-      </Typography>
+      {/* One swipeable row on phones, so the start button stays on the first screen. */}
+      <Box sx={{ display: 'flex', flexWrap: { xs: 'nowrap', sm: 'wrap' }, overflowX: 'auto', width: 0, minWidth: '100%', gap: 0.75, pb: 0.5, justifyContent: { sm: 'center' } }}>
+        {QUICK_PICKS.map(scenario => {
+          const selected = specialRequirements === scenarioPrompt(scenario, i18n.language);
+          const label = scenario.label as Record<string, string>;
+          return <Chip key={scenario.id} label={label[i18n.language] || label.en} onClick={() => pickScenario(scenario)}
+            sx={{ flexShrink: 0 }} color={selected ? 'primary' : 'default'} variant={selected ? 'filled' : 'outlined'} aria-pressed={selected} />;
+        })}
+      </Box>
     </Box>
   );
 
@@ -406,7 +439,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
                 </CardContent>
               </SavedGameCard>
             ) : (
-              <Box sx={{ mb: 4 }}>
+              <Box sx={{ mb: 2 }}>
                 <Typography variant="h4" sx={{ 
                   textAlign: 'center', 
                   mb: 2, 
@@ -425,6 +458,160 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
                   {t('welcome.subtitle')}
                 </Typography>
 
+                {/* Parent Gender Selection */}
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600, textAlign: 'center', color: 'primary.main' }}>
+                    {t('welcome.selectParentGender')}
+                  </Typography>
+                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Button
+                      key="random"
+                      variant={parentGender === 'random' ? 'contained' : 'outlined'}
+                      color={parentGender === 'random' ? 'primary' : 'inherit'}
+                      onClick={() => setParentGender('random')}
+                      sx={{ 
+                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                        borderRadius: { xs: '12px', sm: '8px' },
+                        px: { xs: 1.5, sm: 2 }
+                      }}
+                    >
+                      {t('welcome.parentGenderRandom')}
+                    </Button>
+                    <Button
+                      key="female"
+                      variant={parentGender === 'female' ? 'contained' : 'outlined'}
+                      color={parentGender === 'female' ? 'primary' : 'inherit'}
+                      onClick={() => setParentGender('female')}
+                      sx={{ 
+                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                        borderRadius: { xs: '12px', sm: '8px' },
+                        px: { xs: 1.5, sm: 2 }
+                      }}
+                    >
+                      {t('welcome.parentGenderMom')}
+                    </Button>
+                    <Button
+                      key="male"
+                      variant={parentGender === 'male' ? 'contained' : 'outlined'}
+                      color={parentGender === 'male' ? 'primary' : 'inherit'}
+                      onClick={() => setParentGender('male')}
+                      sx={{ 
+                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                        borderRadius: { xs: '12px', sm: '8px' },
+                        px: { xs: 1.5, sm: 2 }
+                      }}
+                    >
+                      {t('welcome.parentGenderDad')}
+                    </Button>
+                    {/* Show non-binary option for all languages */}
+                    <Button
+                      key="nonBinary"
+                      variant={parentGender === 'nonBinary' ? 'contained' : 'outlined'}
+                      color={parentGender === 'nonBinary' ? 'primary' : 'inherit'}
+                      onClick={() => setParentGender('nonBinary')}
+                      sx={{ 
+                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                        borderRadius: { xs: '12px', sm: '8px' },
+                        px: { xs: 1.5, sm: 2 }
+                      }}
+                    >
+                      {t('welcome.parentGenderNonBinary')}
+                    </Button>
+                  </Stack>
+                </Box>
+                
+                {/* Game Style Selection */}
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600, textAlign: 'center', color: 'primary.main' }}>
+                    {t('actions.chooseGameStyle')}
+                  </Typography>
+
+                  {/* Highlighted premium option on its own line */}
+                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" sx={{ mb: 1 }}>
+                    <Button
+                      key="ultra"
+                      variant={gameStyle === 'ultra' ? 'contained' : 'outlined'}
+                      color={gameStyle === 'ultra' ? 'primary' : 'inherit'}
+                      onClick={() => setGameStyle('ultra')}
+                      sx={{ 
+                        fontSize: { xs: '0.9rem', sm: '1rem' },
+                        fontWeight: 800,
+                        borderRadius: { xs: '14px', sm: '10px' },
+                        px: { xs: 2, sm: 2.5 },
+                        py: { xs: 1, sm: 1.2 }
+                      }}
+                    >
+                      {t('gameStyle.ultra')}
+                    </Button>
+                  </Stack>
+
+                  {/* Other options on a separate line */}
+                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" useFlexGap sx={{ mb: 1, flexWrap: 'wrap' }}>
+                    {(['realistic', 'fantasy', 'cool'] as GameStyle[]).map(style => (
+                      <Button
+                        key={style}
+                        variant={gameStyle === style ? 'contained' : 'outlined'}
+                        color={gameStyle === style ? 'primary' : 'inherit'}
+                        onClick={() => setGameStyle(style)}
+                        sx={{ 
+                          fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                          borderRadius: { xs: '12px', sm: '8px' },
+                          px: { xs: 1.5, sm: 2 }
+                        }}
+                      >
+                        {t(`gameStyle.${style}`)}
+                      </Button>
+                    ))}
+                  </Stack>
+
+                  {gameStyle === 'ultra' && (
+                    <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
+                      {t('gameStyle.ultraExplanation')}
+                    </Typography>
+                  )}
+                </Box>
+                
+                {renderSpecialRequirementsInput()}
+              </Box>
+            )}
+            
+            <Stack spacing={2}>
+              {hasSavedGame ? (
+                <>
+                  <ActionButton
+                    fullWidth
+                    variant="contained"
+                    color="primary"
+                    onClick={handleContinueSavedGame}
+                    startIcon={<PlayArrow />}
+                  >
+                    {t('actions.continueGame')}
+                  </ActionButton>
+                  
+                  <ActionButton
+                    fullWidth
+                    variant="outlined"
+                    color="error"
+                    onClick={handleResetAndShowNewGameScreen}
+                    startIcon={<Refresh />}
+                  >
+                    {t('actions.startNewGame')}
+                  </ActionButton>
+                </>
+              ) : (
+                <ActionButton
+                  fullWidth
+                  variant="contained"
+                  color="primary"
+                  onClick={handleStartNewGame}
+                  disabled={isStarting}
+                  startIcon={<PlayArrow />}
+                >
+                  {t('actions.startGame')}
+                </ActionButton>
+              )}
+
+              {!hasSavedGame && <Box>
                 {/* Game Introduction */}
                 <FeatureCard elevation={1} sx={{ mt: 2 }}>
                   <CardContent sx={{ p: 2 }}>
@@ -487,158 +674,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onTestEnding }) =>
                     <GalleryCarousel />
                   </CardContent>
                 </FeatureCard>
-
-                {/* Parent Gender Selection */}
-                <Box sx={{ mb: 4 }}>
-                  <Typography variant="h6" sx={{ mb: 2, textAlign: 'center', color: 'primary.main' }}>
-                    {t('welcome.selectParentGender')}
-                  </Typography>
-                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" sx={{ mb: 3, flexWrap: 'wrap' }}>
-                    <Button
-                      key="random"
-                      variant={parentGender === 'random' ? 'contained' : 'outlined'}
-                      color={parentGender === 'random' ? 'primary' : 'inherit'}
-                      onClick={() => setParentGender('random')}
-                      sx={{ 
-                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                        borderRadius: { xs: '12px', sm: '8px' },
-                        px: { xs: 1.5, sm: 2 }
-                      }}
-                    >
-                      {t('welcome.parentGenderRandom')}
-                    </Button>
-                    <Button
-                      key="female"
-                      variant={parentGender === 'female' ? 'contained' : 'outlined'}
-                      color={parentGender === 'female' ? 'primary' : 'inherit'}
-                      onClick={() => setParentGender('female')}
-                      sx={{ 
-                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                        borderRadius: { xs: '12px', sm: '8px' },
-                        px: { xs: 1.5, sm: 2 }
-                      }}
-                    >
-                      {t('welcome.parentGenderMom')}
-                    </Button>
-                    <Button
-                      key="male"
-                      variant={parentGender === 'male' ? 'contained' : 'outlined'}
-                      color={parentGender === 'male' ? 'primary' : 'inherit'}
-                      onClick={() => setParentGender('male')}
-                      sx={{ 
-                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                        borderRadius: { xs: '12px', sm: '8px' },
-                        px: { xs: 1.5, sm: 2 }
-                      }}
-                    >
-                      {t('welcome.parentGenderDad')}
-                    </Button>
-                    {/* Show non-binary option for all languages */}
-                    <Button
-                      key="nonBinary"
-                      variant={parentGender === 'nonBinary' ? 'contained' : 'outlined'}
-                      color={parentGender === 'nonBinary' ? 'primary' : 'inherit'}
-                      onClick={() => setParentGender('nonBinary')}
-                      sx={{ 
-                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                        borderRadius: { xs: '12px', sm: '8px' },
-                        px: { xs: 1.5, sm: 2 }
-                      }}
-                    >
-                      {t('welcome.parentGenderNonBinary')}
-                    </Button>
-                  </Stack>
-                </Box>
-                
-                {/* Game Style Selection */}
-                <Box sx={{ mb: 4 }}>
-                  <Typography variant="h6" sx={{ mb: 2, textAlign: 'center', color: 'primary.main' }}>
-                    {t('actions.chooseGameStyle')}
-                  </Typography>
-
-                  {/* Highlighted premium option on its own line */}
-                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" sx={{ mb: 2 }}>
-                    <Button
-                      key="ultra"
-                      variant={gameStyle === 'ultra' ? 'contained' : 'outlined'}
-                      color={gameStyle === 'ultra' ? 'primary' : 'inherit'}
-                      onClick={() => setGameStyle('ultra')}
-                      sx={{ 
-                        fontSize: { xs: '0.9rem', sm: '1rem' },
-                        fontWeight: 800,
-                        borderRadius: { xs: '14px', sm: '10px' },
-                        px: { xs: 2, sm: 2.5 },
-                        py: { xs: 1, sm: 1.2 }
-                      }}
-                    >
-                      {t('gameStyle.ultra')}
-                    </Button>
-                  </Stack>
-
-                  {/* Other options on a separate line */}
-                  <Stack direction="row" spacing={{ xs: 1, sm: 2 }} justifyContent="center" sx={{ mb: 2, flexWrap: 'wrap' }}>
-                    {(['realistic', 'fantasy', 'cool'] as GameStyle[]).map(style => (
-                      <Button
-                        key={style}
-                        variant={gameStyle === style ? 'contained' : 'outlined'}
-                        color={gameStyle === style ? 'primary' : 'inherit'}
-                        onClick={() => setGameStyle(style)}
-                        sx={{ 
-                          fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                          borderRadius: { xs: '12px', sm: '8px' },
-                          px: { xs: 1.5, sm: 2 }
-                        }}
-                      >
-                        {t(`gameStyle.${style}`)}
-                      </Button>
-                    ))}
-                  </Stack>
-
-                  {gameStyle === 'ultra' && (
-                    <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', mt: -1, mb: 2 }}>
-                      {t('gameStyle.ultraExplanation')}
-                    </Typography>
-                  )}
-                </Box>
-                
-                {renderSpecialRequirementsInput()}
-              </Box>
-            )}
-            
-            <Stack spacing={2}>
-              {hasSavedGame ? (
-                <>
-                  <ActionButton
-                    fullWidth
-                    variant="contained"
-                    color="primary"
-                    onClick={handleContinueSavedGame}
-                    startIcon={<PlayArrow />}
-                  >
-                    {t('actions.continueGame')}
-                  </ActionButton>
-                  
-                  <ActionButton
-                    fullWidth
-                    variant="outlined"
-                    color="error"
-                    onClick={handleResetAndShowNewGameScreen}
-                    startIcon={<Refresh />}
-                  >
-                    {t('actions.startNewGame')}
-                  </ActionButton>
-                </>
-              ) : (
-                <ActionButton
-                  fullWidth
-                  variant="contained"
-                  color="primary"
-                  onClick={handleStartNewGame}
-                  startIcon={<PlayArrow />}
-                >
-                  {t('actions.startGame')}
-                </ActionButton>
-              )}
+              </Box>}
 
               {showTestButtons && onTestEnding && (
                 <Button

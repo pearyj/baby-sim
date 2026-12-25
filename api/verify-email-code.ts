@@ -2,6 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { supabaseAdmin } from './supabaseAdmin';
 import { applyCors, handlePreflight, rateLimit } from './_utils';
 import { ensureSubscriberVerified, isEmailVerificationWhitelisted } from './emailVerificationWhitelist';
+import { normalizeEmail, setVerifiedWallet } from './walletAuth';
 
 /**
  * POST /api/verify-email-code
@@ -15,7 +16,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 限制每分钟最多10次请求
   if (!rateLimit(req, res, 'verify-email', 10)) return;
 
-  const { email, code, anonId } = req.body || {};
+  const { email: rawEmail, code } = req.body || {};
+  const email = typeof rawEmail === 'string' ? normalizeEmail(rawEmail) : '';
 
   if (!email || typeof email !== 'string') {
     return res.status(400).json({ error: 'email_required' });
@@ -23,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (isEmailVerificationWhitelisted(email)) {
     await ensureSubscriberVerified(email);
+    setVerifiedWallet(req, res, email);
     return res.status(200).json({
       success: true,
       message: 'email_verified',
@@ -63,15 +66,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // 标记验证码为已使用
-    const { error: updateError } = await supabaseAdmin
+    const { data: consumed, error: updateError } = await supabaseAdmin
       .from('email_verifications')
       .update({ verified: true, updated_at: new Date().toISOString() })
-      .eq('id', verification.id);
+      .eq('id', verification.id)
+      .eq('verified', false)
+      .select('id');
 
     if (updateError) {
       console.error('Failed to update verification:', updateError);
       return res.status(500).json({ error: 'db_error' });
     }
+    if (!consumed?.length) return res.status(400).json({ error: 'code_invalid_or_expired' });
 
     // 将验证状态存储到 subscribers 表，标记邮箱已验证
     const { error: subscribeError } = await supabaseAdmin
@@ -97,6 +103,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('email', email)
       .neq('id', verification.id);
 
+    setVerifiedWallet(req, res, email);
     return res.status(200).json({ 
       success: true, 
       message: 'email_verified',

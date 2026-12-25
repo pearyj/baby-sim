@@ -1,0 +1,168 @@
+{
+  "date": "2026-11-01",
+  "selectedModel": "doubao-seedream-5-0-flash-260915",
+  "method": "Two identical generic fictional prompts across Seedream 4.0, 5 Flash and 5 Pro; two actual portrait prompts across 4.0 and 5 Flash; a revised ending prompt across 4.0 and 5 Flash; a revised wide prompt on selected 5 Flash. Sizes 1024x1024 and 1920x640. Images visually inspected; one sample per combination. Total time includes downloading the image.",
+  "records": [
+    {
+      "round": "generic",
+      "model": "doubao-seedream-4-0-250828",
+      "fixture": "childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 9786,
+      "returnedSize": "1920x640",
+      "bytes": 690518,
+      "totalMs": 11428
+    },
+    {
+      "round": "generic",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 13661,
+      "returnedSize": "1920x640",
+      "bytes": 318852,
+      "totalMs": 21599
+    },
+    {
+      "round": "generic",
+      "model": "doubao-seedream-5-0-pro-260628",
+      "fixture": "childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 55874,
+      "returnedSize": "1920x640",
+      "bytes": 279217,
+      "totalMs": 57262
+    },
+    {
+      "round": "generic",
+      "model": "doubao-seedream-4-0-250828",
+      "fixture": "ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 10473,
+      "returnedSize": "1024x1024",
+      "bytes": 686684,
+      "totalMs": 12132
+    },
+    {
+      "round": "generic",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 12206,
+      "returnedSize": "1024x1024",
+      "bytes": 467905,
+      "totalMs": 14941
+    },
+    {
+      "round": "generic",
+      "model": "doubao-seedream-5-0-pro-260628",
+      "fixture": "ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 41682,
+      "returnedSize": "1024x1024",
+      "bytes": 382241,
+      "totalMs": 43708
+    },
+    {
+      "round": "actual-v1",
+      "model": "doubao-seedream-4-0-250828",
+      "fixture": "actual-childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 25360,
+      "returnedSize": "1920x640",
+      "bytes": 619000,
+      "totalMs": 27082
+    },
+    {
+      "round": "actual-v1",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "actual-childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 20294,
+      "returnedSize": "1920x640",
+      "bytes": 322106,
+      "totalMs": 22823
+    },
+    {
+      "round": "actual-v1",
+      "model": "doubao-seedream-4-0-250828",
+      "fixture": "actual-ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 18005,
+      "returnedSize": "1024x1024",
+      "bytes": 726114,
+      "totalMs": 19810
+    },
+    {
+      "round": "actual-v1",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "actual-ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 13868,
+      "returnedSize": "1024x1024",
+      "bytes": 517813,
+      "totalMs": 15542
+    },
+    {
+      "round": "refined-ending",
+      "model": "doubao-seedream-4-0-250828",
+      "fixture": "actual-ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 14379,
+      "returnedSize": "1024x1024",
+      "bytes": 724416,
+      "totalMs": 17408
+    },
+    {
+      "round": "refined-ending",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "actual-ending-square",
+      "requestedSize": "1024x1024",
+      "status": 200,
+      "generationMs": 13991,
+      "returnedSize": "1024x1024",
+      "bytes": 558253,
+      "totalMs": 17788
+    },
+    {
+      "round": "refined-wide",
+      "model": "doubao-seedream-5-0-flash-260915",
+      "fixture": "actual-childhood-wide",
+      "requestedSize": "1920x640",
+      "status": 200,
+      "generationMs": 18849,
+      "returnedSize": "1920x640",
+      "bytes": 283898,
+      "totalMs": 34328
+    }
+  ],
+  "findings": [
+    "All 13 requests succeeded at the requested sizes.",
+    "5 Flash generally produced smaller JPEG files than 4.0 in these matched cases.",
+    "Generic 4.0 ending output invented a large garbled sign; 5 Flash followed the no-lettering request better in that case.",
+    "An infant biography caused mixed-age collages. Final prompts use one current-age scene, remove infant biography at older ages, and specify the current parent age.",
+    "5 Pro took roughly 42–56 seconds just to generate in its two cases; it was not selected for interactive portraits.",
+    "One selected-model image download took about 15 seconds, so the server download allowance was increased to 30 seconds.",
+    "Generated portraits are not automatically listed in the community gallery."
+  ],
+  "limitations": [
+    "Small fictional sample and subjective visual review.",
+    "Prompts changed between rounds; compare corresponding round and fixture, not all image timings as one controlled quality ranking.",
+    "Illustrations do not guarantee precise age appearance, sign-language accuracy, or facial identity consistency."
+  ],
+  "sources": [
+    "https://docs.volcengine.com/docs/ark/image-generation-api?lang=en",
+    "https://docs.volcengine.com/docs/ark/seedream-5-0-pro?lang=en"
+  ]
+}

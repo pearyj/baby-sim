@@ -37,15 +37,15 @@ export const FeedbackButton: React.FC = () => {
   }, [anonId, initializeAnonymousId]);
 
   const handlePaywallClick = useCallback(async () => {
-    debugger
     ensureSetup();
-    if (!email || (typeof credits === 'number' && credits <= 0)) {
+    // Checkout no longer asks for an email, so the balance alone decides.
+    if (credits <= 0) {
       setShowPaywall(true);
       return;
     }
     // Do NOT auto-refresh here; only open dialog. User can press Refresh.
     setShowCreditsDialog(true);
-  }, [email, credits, ensureSetup, fetchCredits]);
+  }, [credits, ensureSetup]);
 
   return (
     <div className={`floating-container ${isDevelopment ? 'dev-mode' : ''}`}>
@@ -114,7 +114,7 @@ export const FeedbackButton: React.FC = () => {
                     {credits ?? 0}
                   </Typography>
                   {/* <Typography variant="caption" color="text.secondary">
-                    {t('messages.creditsUsageShort') || 'Use credits for premium Gemini 3.0 Pro and image generation.'}
+                    {t('messages.creditsUsageShort') || 'Use credits for premium stories and personalized photos.'}
                   </Typography> */}
                   <Typography variant="caption" color="text.secondary">
                     {t('messages.imageCreditsRemaining', { remainingCount: Math.floor(((credits ?? 0) as number) / 0.15) }) || `0.15积分可以生成1张图片，您还可以生成${Math.floor(((credits ?? 0) as number) / 0.15)}张`}

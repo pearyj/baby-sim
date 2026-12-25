@@ -120,14 +120,14 @@ export const FeedbackDisplay: React.FC<FeedbackDisplayProps> = ({
     return () => clearTimeout(timer);
   }, []);
   
-  // Fire a one-time "first_question_shown" event so we can measure the bounce funnel
+  // Fire a one-time intro event so we can measure the bounce funnel
   useEffect(() => {
     if (firstQuestionLoggedRef.current) return;
     if (!isFirstQuestion || !feedback || isLoadingFirstQuestion || isStreaming) return;
     const { anonId, kidId } = usePaymentStore.getState();
     if (!anonId || !kidId) return;
     firstQuestionLoggedRef.current = true;
-    logEvent(anonId, kidId, 'first_question_shown', { childName });
+    logEvent(anonId, kidId, 'intro_shown', { childName });
   }, [isFirstQuestion, feedback, isLoadingFirstQuestion, isStreaming, childName]);
 
   // Auto scroll for the first-question feedback: scroll the CTA button into view

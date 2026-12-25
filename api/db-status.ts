@@ -7,6 +7,7 @@ import { applyCors, handlePreflight } from './_utils';
  * 检查数据库状态和邮箱验证相关表的存在性
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (process.env.NODE_ENV !== 'development') return res.status(404).json({ error: 'not_found' });
   if (handlePreflight(req, res)) return;
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
   applyCors(req, res);

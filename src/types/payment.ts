@@ -8,6 +8,8 @@ export interface CheckoutSessionRequest {
   email?: string;
   lang: string;
   donatedUnits: number;
+  kidId?: string;
+  requestId?: string;
   isMobile?: boolean;
   /** Indicates whether the client device supports Apple Pay (iOS/macOS Safari). */
   isAppleDevice?: boolean;

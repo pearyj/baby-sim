@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   CircularProgress,
+  Alert,
   Chip,
   Fade,
   Dialog,
@@ -67,6 +68,7 @@ const ContentArea = styled(Box)(({ theme }) => ({
 
 const MainContentArea = styled(Box)({
   flex: 1,
+  minWidth: 0, // Let long lines wrap instead of widening the page on phones.
   display: 'flex',
   flexDirection: 'column',
 });
@@ -183,9 +185,7 @@ function App() {
   }))
 
   // Payment store for premium gating
-  const { credits, email, fetchCredits, anonId, initializeAnonymousId } = usePaymentStore(state => ({
-    credits: state.credits,
-    email: state.email,
+  const { fetchCredits, anonId, initializeAnonymousId } = usePaymentStore(state => ({
     fetchCredits: state.fetchCredits,
     anonId: state.anonId,
     initializeAnonymousId: state.initializeAnonymousId,
@@ -495,7 +495,7 @@ function App() {
             childName: child?.name
           });
 
-          // Create a safe wrapper for continueGame with premium (ultra) gating on every Gemini 3.0 Pro call
+          // Create a safe wrapper for continueGame with premium (ultra) gating on every premium story response
           const safeContinue = async () => {
             const storeContinueGame = useGameStore.getState().continueGame;
 
@@ -507,8 +507,8 @@ function App() {
                 }
                 await fetchCredits();
               } catch (_) {}
-              // Require email and at least 0.05 credits for premium interactions
-              if (!email || typeof credits !== 'number' || credits < 0.05) {
+              // Use the refreshed balance for the current wallet.
+              if (usePaymentStore.getState().credits < 0.05) {
                 setShowLLMPaywall(true);
                 return;
               }
@@ -560,7 +560,7 @@ function App() {
                 }
                 await fetchCredits();
               } catch (_) {}
-              if (!email || typeof credits !== 'number' || credits < 0.05) {
+              if (usePaymentStore.getState().credits < 0.05) {
                 setShowLLMPaywall(true);
                 return;
               }
@@ -568,6 +568,8 @@ function App() {
             await storeSelectOption(optionId);
           };
           return (
+            <>
+            {error && <Alert severity="warning" sx={{ maxWidth: 720, mx: 'auto', mb: 2 }}>{error}</Alert>}
             <QuestionDisplay
               question={currentQuestion}
               onSelectOption={safeSelectOption}
@@ -576,6 +578,7 @@ function App() {
               isStreaming={isStreaming && streamingType === 'question'}
               streamingContent={streamingContent}
             />
+            </>
           );
         } else if (gamePhase === 'loading_question' && isLoading) { 
           // Show streaming content if available, otherwise show loading
@@ -630,6 +633,16 @@ function App() {
     }, { gamePhase, isLoading });
   };
 
+  const timeline = showTimeline && (
+    <TimelineProvider
+      history={history}
+      currentAge={currentAge}
+      childGender={child?.gender || 'male'}
+      isVisible={true}
+      hideLatest={(isFeedbackPhase || isGeneratingOutcomePhase) && !(child?.age && child.age >= 17)}
+    />
+  );
+
   return (
     <MainContainer>
       <Header />
@@ -658,7 +671,7 @@ function App() {
               }}>
                 <Box sx={{ flex: 1 }} />
                 <Box sx={{ py: 3, pb: 6, maxWidth: '48rem', mx: 'auto', width: '100%' }}>
-                  {child?.name && showTimeline && (
+                  {child?.name && showTimeline && gamePhase !== 'summary' && (
                     <Box sx={{ mb: 3, display: 'flex', justifyContent: 'center' }}>
                       <Button
                         onClick={() => {
@@ -679,17 +692,12 @@ function App() {
                     </Box>
                   )}
                   
-                  {showTimeline && (
-                    <TimelineProvider 
-                      history={history}
-                      currentAge={currentAge}
-                      childGender={child?.gender || 'male'}
-                      isVisible={true}
-                      hideLatest={(isFeedbackPhase || isGeneratingOutcomePhase) && !(child?.age && child.age >= 17)} 
-                    />
-                  )}
-                  
+                  {gamePhase !== 'summary' && timeline}
+
                   {renderMainContent()}
+
+                  {/* The finished story and portrait come first; the year-by-year recap follows. */}
+                  {gamePhase === 'summary' && <Box sx={{ mt: 4 }}>{timeline}</Box>}
                 </Box>
               </Container>
             } />

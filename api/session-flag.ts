@@ -8,7 +8,6 @@ import { supabaseAdmin } from './supabaseAdmin';
  *   kidId: string;
  *   flags: {
  *     checkoutInitiated?: boolean;
- *     checkoutCompleted?: boolean;
  *     imageGenerated?: boolean;
  *   }
  * }
@@ -26,11 +25,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const env = process.env.VERCEL_ENV || 'development';
-  const TABLE = process.env.SESSIONS_TABLE || (env === 'production' || env === 'preview' ? 'game_sessions' : 'game_sessions_shadow');
+  const TABLE = process.env.SESSIONS_TABLE || (env === 'production' ? 'game_sessions' : 'game_sessions_shadow');
 
   const updatePayload: Record<string, boolean> = {};
   if (flags.checkoutInitiated) updatePayload.checkout_initiated = true;
-  if (flags.checkoutCompleted) updatePayload.checkout_completed = true;
   if (flags.imageGenerated)   updatePayload.image_generated   = true;
 
   if (Object.keys(updatePayload).length === 0) {

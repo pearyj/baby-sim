@@ -132,6 +132,13 @@ button:focus-visible {
   padding: 0;
 }
 
+/* On phones, keep the buttons in the page margin so they never cover a choice or the start button. */
+@media (max-width: 599px) {
+  .floating-container { right: 2px; gap: 8px; }
+  .floating-btn { width: 32px; height: 32px; }
+  .floating-btn svg { width: 18px !important; height: 18px !important; }
+}
+
 .floating-btn.info-btn {
   background-color: #2196f3;
 }

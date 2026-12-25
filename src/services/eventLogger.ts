@@ -63,7 +63,7 @@ export const logEvent = async (
 export const updateSessionFlags = async (
   anonId: string,
   kidId: string,
-  flags: { checkoutInitiated?: boolean; checkoutCompleted?: boolean; imageGenerated?: boolean }
+  flags: { checkoutInitiated?: boolean; imageGenerated?: boolean }
 ): Promise<void> => {
   if (import.meta.env.DEV) {
     console.debug('[updateSessionFlags] ➡️ sending', { anonId: anonId.slice(-8), kidId: kidId.slice(-8), flags });

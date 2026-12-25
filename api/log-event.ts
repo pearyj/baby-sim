@@ -22,9 +22,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'anonId, kidId and type required' });
   }
 
+  if (['checkout_completed', 'purchase_confirmed'].includes(type)) return res.status(403).json({ error: 'server_event_only' });
+
   // In non-prod environments default to shadow tables to avoid polluting prod data
   const env = process.env.VERCEL_ENV || 'development';
-  const defaultEvents = env === 'production' || env === 'preview' ? 'game_events' : 'game_events_shadow';
+  const defaultEvents = env === 'production' ? 'game_events' : 'game_events_shadow';
   const EVENTS_TABLE = process.env.EVENTS_TABLE || defaultEvents;
   // Derive the matching sessions table family to avoid FK mismatches
   const isShadow = EVENTS_TABLE.endsWith('_shadow');

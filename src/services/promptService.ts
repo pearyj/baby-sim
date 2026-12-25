@@ -28,7 +28,7 @@ const promptResources: PromptResources = {
  * Get the current language from i18n with proper fallback
  */
 const getCurrentLanguage = (): SupportedLanguage => {
-  const currentLang = i18n.language;
+  const currentLang = (i18n.language || 'en').split('-')[0].toLowerCase();
   
   // Ensure we have a supported language, fallback to English (as per requirements)
   if (isSupportedLanguage(currentLang)) {
@@ -158,7 +158,7 @@ export const generateQuestionPrompt = (gameState: GameState, includeDetailedRequ
     const headerTemplate = getPrompt('variables.numericalHeader');
     numericalHeader = interpolatePrompt(headerTemplate, { 
       finance: gameState.finance, 
-      marital: gameState.isSingleParent ? 0 : 5 // Convert boolean to marital number for template compatibility
+      marital: gameState.isSingleParent ? 0 : (gameState.marital ?? 5)
     });
     logger.info(`Prepending numerical header: ${numericalHeader.trim()}`);
   } else {
@@ -271,7 +271,7 @@ export const generateOutcomeAndNextQuestionPrompt = (
     const headerTemplate = getPrompt('variables.numericalHeader');
     numericalHeader = interpolatePrompt(headerTemplate, { 
       finance: gameState.finance, 
-      marital: gameState.isSingleParent ? 0 : 5 // Convert boolean to marital number for template compatibility
+      marital: gameState.isSingleParent ? 0 : (gameState.marital ?? 5)
     });
   } else {
     // Fallback to old financial header for backward compatibility
@@ -561,6 +561,7 @@ export const generateEndingPrompt = (gameState: GameState, includeHistoryContext
  * Format ending result
  */
 export const formatEndingResult = (result: any): string => {
+  if (!result || !['child_status_at_18', 'parent_evaluation', 'future_outlook'].every(key => typeof result[key] === 'string' && result[key].trim())) throw new Error('invalid_ending');
   const template = getPrompt('ending.formatPrefix');
   const summaryMarkdown = interpolatePrompt(template, {
     childStatus: result.child_status_at_18,

@@ -1,0 +1,180 @@
+{
+  "date": "2026-11-01",
+  "selectedModel": "doubao-seed-character-260628",
+  "fallbackModel": "doubao-seed-2-1-lite-260915",
+  "selectedPremiumModel": "doubao-seed-2-1-pro-260915",
+  "selectedImageModel": "doubao-seedream-5-0-flash-260915",
+  "method": "Final matched run: 20 identical current production-prompt cases per model, four languages, initialization/question/outcome/ending plus four realistic/fantasy family cases. Reasoning disabled, JSON-object mode, 2048 output tokens, concurrency two. SHA-256 verifies identical prepared messages across all models for every case. One sample per case. Production schema counts apply the same parser, bounds and normalizers as gameplay.",
+  "models": [
+    {
+      "model": "doubao-seed-character-260628",
+      "cases": 20,
+      "httpSuccess": 20,
+      "validJson": 20,
+      "strictSchemaPass": 17,
+      "productionSchemaPass": 20,
+      "medianLatencyMs": 4929,
+      "totalTokens": 28926,
+      "failures": [
+        {
+          "case": "zh/outcome",
+          "issues": [
+            "invalid financeDelta"
+          ],
+          "productionIssues": []
+        },
+        {
+          "case": "zh/extra-realistic",
+          "issues": [
+            "invalid financeDelta"
+          ],
+          "productionIssues": []
+        },
+        {
+          "case": "ja/outcome",
+          "issues": [
+            "invalid financeDelta"
+          ],
+          "productionIssues": []
+        }
+      ]
+    },
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "cases": 20,
+      "httpSuccess": 20,
+      "validJson": 20,
+      "strictSchemaPass": 20,
+      "productionSchemaPass": 20,
+      "medianLatencyMs": 6316,
+      "totalTokens": 28273,
+      "failures": []
+    },
+    {
+      "model": "deepseek-v4-1-flash-261017",
+      "cases": 20,
+      "httpSuccess": 20,
+      "validJson": 20,
+      "strictSchemaPass": 19,
+      "productionSchemaPass": 19,
+      "medianLatencyMs": 4032,
+      "totalTokens": 24199,
+      "failures": [
+        {
+          "case": "zh/extra-realistic",
+          "issues": [
+            "duplicate option IDs",
+            "empty option",
+            "invalid financeDelta",
+            "invalid maritalDelta"
+          ],
+          "productionIssues": [
+            "unusable game response"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "doubao-seed-2-1-pro-260915",
+      "cases": 20,
+      "httpSuccess": 20,
+      "validJson": 20,
+      "strictSchemaPass": 20,
+      "productionSchemaPass": 20,
+      "medianLatencyMs": 13576,
+      "totalTokens": 29596,
+      "failures": []
+    }
+  ],
+  "selection": {
+    "standard": "Character produced 20/20 usable results with bounded stat deltas and was faster than Lite. Four complete live standard games reached age 18.",
+    "fallback": "Lite passed 20/20 raw checks. Free play may fall back to Lite on a closed/unavailable/rate-limited primary endpoint.",
+    "premium": "Pro passed 20/20 raw checks in the matched run and produced more detailed grounded prose in manual review, with higher latency. Both English and Spanish complete premium journeys reached age 18 with 20 successful debits of 0.05 credits. One malformed English result was refunded before a manual retry; a bounded server-side repair within the same reservation was added afterward and separately tested. Premium is never downgraded to Lite.",
+    "images": "Seedream 5 Flash selected after 13 fictional image generations across three candidates and several prompt revisions. See portrait-model-evaluation-2026-11-01.json."
+  },
+  "liveJourneys": [
+    {
+      "language": "en",
+      "premium": false,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 20,
+      "medianResponseMs": 5306,
+      "pageErrors": 0
+    },
+    {
+      "language": "zh",
+      "premium": false,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 20,
+      "medianResponseMs": 5684,
+      "pageErrors": 0
+    },
+    {
+      "language": "ja",
+      "premium": false,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 20,
+      "manualRetries": 0,
+      "medianResponseMs": 5828,
+      "pageErrors": 0
+    },
+    {
+      "language": "es",
+      "premium": false,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 20,
+      "manualRetries": 0,
+      "medianResponseMs": 5675,
+      "pageErrors": 0
+    },
+    {
+      "language": "en",
+      "premium": true,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 21,
+      "manualRetries": 1,
+      "medianResponseMs": 12602,
+      "pageErrors": 0,
+      "testWallet": {
+        "remaining": 4,
+        "succeeded": 20,
+        "refunded": 1
+      }
+    },
+    {
+      "language": "es",
+      "premium": true,
+      "choices": 17,
+      "ending": "summary",
+      "requests": 20,
+      "manualRetries": 0,
+      "medianResponseMs": 12798,
+      "pageErrors": 0,
+      "testWallet": {
+        "remaining": 4,
+        "succeeded": 20,
+        "refunded": 0
+      }
+    }
+  ],
+  "availabilityFindings": {
+    "formerStandard": "doubao-seed-2-0-lite-260215 returned InvalidEndpoint.ClosedEndpoint; this error also appeared in production runtime logs.",
+    "kimi": "kimi-k3-1-pro-261024 returned ModelNotOpen.",
+    "formerPremium": "The authenticated Google model catalog returned HTTP 200 but did not list gemini-3.0-pro. Premium now uses the tested Ark Pro endpoint and no longer needs a Google key. Legacy provider aliases remain compatible."
+  },
+  "sources": [
+    "https://docs.volcengine.com/docs/ark/model-parameter-support?lang=zh",
+    "https://docs.volcengine.com/docs/ark/deep-thinking?lang=en"
+  ],
+  "limitations": [
+    "Small functional sample, not a statistically powered production A/B test or a profit estimate.",
+    "Raw schema checks and normalized playable responses are different: three Character outputs exceeded stat-delta bounds and were safely clamped.",
+    "Narrative review is subjective; schema success does not guarantee perfect continuity or realism.",
+    "Real premium journeys used an isolated local PostgreSQL wallet, not real purchases or production credit changes."
+  ]
+}

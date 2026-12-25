@@ -1,3 +1,5 @@
+import { logEvent } from '../../services/eventLogger';
+import { usePaymentStore } from '../../stores/usePaymentStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
@@ -100,6 +102,16 @@ export const QuestionDisplay: React.FC<QuestionDisplayProps> = ({
     finance: state.finance,
     currentAge: state.currentAge
   }));
+
+  const lastLoggedQuestion = useRef<string | null>(null);
+  useEffect(() => {
+    const id = question?.id || question?.question;
+    if (!id || question?.options.length !== 4 || lastLoggedQuestion.current === id) return;
+    const { anonId, kidId } = usePaymentStore.getState();
+    if (!anonId || !kidId) return;
+    lastLoggedQuestion.current = id;
+    void logEvent(anonId, kidId, currentAge === 1 ? 'first_question_shown' : 'question_shown', { age: currentAge });
+  }, [question, currentAge]);
 
   const getFinanceStatus = (finance: number) => {
     if (finance <= 0) return { text: 'BANKRUPTCY', color: 'error' };

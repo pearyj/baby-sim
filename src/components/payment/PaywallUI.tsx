@@ -12,7 +12,6 @@ import {
   IconButton,
   Alert,
   CircularProgress,
-  Divider,
 } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import { Favorite, CreditCard, Shield } from '@mui/icons-material';
@@ -25,9 +24,11 @@ import { EmailVerificationDialog } from '../EmailVerificationDialog';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { isMobileDevice } from '../../utils/deviceDetection';
 import { isApplePaySupported } from '../../utils/deviceDetection';
-import { isEmailWhitelisted } from '../../constants/emailWhitelist';
 import { track } from '@vercel/analytics';
 import { logEvent } from '../../services/eventLogger';
+import type { CheckoutConfirmation } from '../../services/apiClient';
+import { waitForCheckout } from '../../services/checkoutConfirmation';
+import { currencyForLanguage, imageCountForCredits, premiumCountForCredits } from '../../../shared/economy';
 
 interface PaywallUIProps {
   open: boolean;
@@ -42,15 +43,12 @@ const StyledDialog = styled(Dialog)(({ theme }) => ({
     borderRadius: theme.spacing(2),
     maxWidth: 500,
     width: '90%',
+    margin: theme.spacing(2),
+    // Prices and terms must stay readable over whatever is behind the dialog.
+    backgroundColor: '#FFFBF7',
+    backdropFilter: 'none',
+    WebkitBackdropFilter: 'none',
   },
-}));
-
-const PriceDisplay = styled(Box)(({ theme }) => ({
-  textAlign: 'center',
-  padding: theme.spacing(2),
-  backgroundColor: 'rgba(139, 69, 19, 0.1)',
-  borderRadius: theme.spacing(1),
-  margin: theme.spacing(2, 0),
 }));
 
 const DonationSlider = styled(Slider)(() => ({
@@ -71,11 +69,16 @@ const PAYWALL_VERSION = import.meta.env.VITE_PAYWALL_VERSION || 'test';
 export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, mode = 'image', onCreditsGained }) => {
   const { t, i18n } = useTranslation();
   const { createCheckoutSession, isLoading, error, resetError, setEmail, fetchCredits, anonId, kidId } = usePaymentStore();
-  const [donatedUnits, setDonatedUnits] = useState(i18n.language === 'zh' ? 1 : 1);
+  const [donatedUnits, setDonatedUnits] = useState(1);
   const [email, setEmailState] = useState('');
   const [emailError, setEmailError] = useState('');
+  const [showRestore, setShowRestore] = useState(false);
   const [showEmbeddedCheckout, setShowEmbeddedCheckout] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [checkoutSessionId, setCheckoutSessionId] = useState<string | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const pendingCheckout = usePaymentStore(state => state.pendingCheckout);
   const [checkingCredits, setCheckingCredits] = useState(false);
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [showVerificationDialog, setShowVerificationDialog] = useState(false);
@@ -87,24 +90,32 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
   // References for popup handling
   const popupRef = useRef<Window | null>(null);
   const intervalRef = useRef<number | null>(null);
+  const paymentStarting = useRef(false);
+  const confirmationRef = useRef<AbortController | null>(null);
+  const completedCheckoutRef = useRef<string | null>(null);
 
-  const currency = i18n.language === 'zh' ? 'RMB' : 'USD';
+  const currency = currencyForLanguage(i18n.language);
   const pricing = calculatePricing(donatedUnits, currency);
 
   // Reset state when dialog closes
   useEffect(() => {
     if (open) {
       track('Paywall Shown', { mode });
+      if (anonId && kidId) void logEvent(anonId, kidId, 'paywall_viewed', { mode });
     }
-  }, [open, mode]);
+  }, [open, mode, anonId, kidId]);
 
   useEffect(() => {
     if (!open) {
       setShowEmbeddedCheckout(false);
       setClientSecret(null);
-      setDonatedUnits(i18n.language === 'zh' ? 1 : 1);
+      setCheckoutSessionId(null);
+      setPaymentMessage(null);
+      setDonatedUnits(1);
       setEmailState('');
       setEmailError('');
+      setShowRestore(false);
+      setCheckMessage(null);
       setShowVerificationDialog(false);
       setEmailVerified(false);
       setVerifiedEmail('');
@@ -117,16 +128,6 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
   useEffect(() => {
     const checkEmailVerification = async () => {
       if (email && /^\S+@\S+\.\S+$/.test(email)) {
-        // 本地白名单：在白名单内直接视为已验证并关闭弹窗
-        const whitelisted = isEmailWhitelisted(email);
-        if (whitelisted) {
-          setVerificationEnabled(true);
-          setBypassVerification(true);
-          setEmailVerified(true);
-          setVerifiedEmail(email);
-          setShowVerificationDialog(false);
-          return;
-        }
         try {
           const response = await fetch(`/api/check-email-verification?email=${encodeURIComponent(email)}`);
           const data = await response.json();
@@ -208,8 +209,6 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
       setVerifiedEmail('');
       setBypassVerification(false);
     }
-    // 等待几秒以避免 requireEmailVerification 读取旧状态
-    await new Promise((resolve) => setTimeout(resolve, 2000));
     await handleCheckCredits(verifiedEmailAddress);
   };
 
@@ -224,16 +223,11 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
       return true;
     }
 
-    // 本地白名单直接通过
-    if (isEmailWhitelisted(candidate)) {
-      return true;
-    }
-
     const candidateNormalized = candidate.toLowerCase();
     const verifiedMatches = emailVerified && verifiedEmail.trim().toLowerCase() === candidateNormalized;
 
     // 统一依据后端状态：验证未启用、已验证、或被绕过，均无需弹窗
-    if (!verificationEnabled || verifiedMatches || bypassVerification) {
+    if (verifiedMatches) {
       return true;
     }
 
@@ -242,133 +236,88 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
     return false;
   };
 
-  const handlePayment = async () => {
-    // No OTP round-trip on the pay path. Credits are attributed to the anonymous
-    // session id, not the email (see api/webhook.ts), and Stripe collects a
-    // verified email at checkout anyway — so verifying here bought us nothing and
-    // cost every conversion. Verification still guards `handleCheckCredits`,
-    // where an unverified email *could* look up somebody else's balance.
-    if (!validateEmail(email.trim())) return;
-    resetError();
-
-    const trimmedEmail = email.trim();
-    if (anonId && kidId) {
-      logEvent(anonId, kidId, 'checkout_attempted', {
-        currency,
-        donatedUnits,
-        hasEmail: !!trimmedEmail,
-      });
-    }
-
-    // Ensure email is recorded in subscribers table before payment flow starts
-    if (!hasSubscribed) {
-      await subscribeEmail(trimmedEmail);
-      setHasSubscribed(true);
-      if (anonId && kidId) logEvent(anonId, kidId, 'email_submitted', { source: 'paywall' });
-    }
-
-    try {
-      const useEmbedded = currency === 'USD';
-      const isMobile = isMobileDevice();
-
-      const result = await createCheckoutSession({
-        email: trimmedEmail || undefined,
-        lang: i18n.language,
-        donatedUnits,
-        embedded: useEmbedded,
-        isMobile,
-        isAppleDevice: isApplePaySupported(),
-      });
-
-      if (result.success) {
-        if (useEmbedded && result.clientSecret) {
-          // USD flow – open embedded Checkout
-          setEmail(trimmedEmail);
-          setClientSecret(result.clientSecret);
-          setShowEmbeddedCheckout(true);
-        } else if (!useEmbedded && result.url) {
-          // Redirect flow (e.g., Alipay, Apple Pay) – open in popup to preserve SPA state
-          const width = 500;
-          const height = 700;
-          const left = window.screenX + (window.outerWidth - width) / 2;
-          const top = window.screenY + (window.outerHeight - height) / 2;
-
-          popupRef.current = window.open(
-            result.url,
-            'stripeCheckout',
-            `popup=yes,width=${width},height=${height},left=${left},top=${top}`
-          );
-
-          if (popupRef.current) {
-            // Poll for closure
-            intervalRef.current = window.setInterval(async () => {
-              if (popupRef.current && popupRef.current.closed) {
-                if (intervalRef.current) clearInterval(intervalRef.current);
-                intervalRef.current = null;
-                popupRef.current = null;
-                // Refresh credits and close dialog
-                const prevCredits = usePaymentStore.getState().credits ?? 0;
-                await fetchCredits(trimmedEmail, true); // 强制刷新积分
-                const newCredits = usePaymentStore.getState().credits ?? 0;
-                if (typeof onCreditsGained === 'function' && newCredits > prevCredits) {
-                  onCreditsGained(newCredits, prevCredits);
-                }
-                onClose();
-              }
-            }, 1000);
-          } else {
-            // Popup blocked – fallback to full redirect
-            window.location.href = result.url;
-          }
-        } else {
-          throw new Error(result.error || 'Failed to create checkout session');
-        }
-      } else {
-        throw new Error(result.error || 'Failed to create checkout session');
-      }
-    } catch (err) {
-      console.error('Payment error:', err);
-      if (anonId && kidId) {
-        logEvent(anonId, kidId, 'checkout_failed', {
-          error: err instanceof Error ? err.message : 'unknown-error',
-        });
-      }
-    }
-  };
-
-  const handleCheckoutSuccess = async () => {
-    // After embedded checkout completes, refresh credits first
-    try {
-      const trimmedEmail = email.trim();
-      const prevCredits = usePaymentStore.getState().credits ?? 0;
-      if (trimmedEmail) {
-        await fetchCredits(trimmedEmail, true); // 强制刷新积分
-      } else {
-        await fetchCredits(undefined, true); // 强制刷新积分
-      }
-      const newCredits = usePaymentStore.getState().credits ?? 0;
-      if (typeof onCreditsGained === 'function' && newCredits > prevCredits) {
-        onCreditsGained(newCredits, prevCredits);
-      }
-    } catch (err) {
-      // Non-fatal – if it fails, the PaywallGate will attempt its own refresh logic
-      if (import.meta.env.DEV) {
-        console.warn('fetchCredits after embedded checkout failed:', err);
-      }
-    }
-
+  const handleCheckoutSuccess = (result: Extract<CheckoutConfirmation, { status: 'paid' }>, sessionId = checkoutSessionId) => {
+    if (!sessionId || completedCheckoutRef.current === sessionId) return;
+    completedCheckoutRef.current = sessionId;
+    onCreditsGained?.(result.remainingCredits, Math.max(0, result.remainingCredits - result.creditsAdded));
     setShowEmbeddedCheckout(false);
     setClientSecret(null);
     onClose();
   };
 
+  const confirmRecentPayment = async (sessionId = pendingCheckout?.sessionId) => {
+    if (!sessionId || confirmationRef.current) return;
+    const controller = new AbortController();
+    confirmationRef.current = controller;
+    setConfirmingPayment(true);
+    setPaymentMessage(null);
+    try {
+      const result = await waitForCheckout(signal => usePaymentStore.getState().confirmCheckout(sessionId, signal), controller.signal);
+      if (result.status === 'paid') handleCheckoutSuccess(result, sessionId);
+      else setPaymentMessage(t(result.status === 'expired' ? 'payment.expired' : result.status === 'open' ? 'payment.notCompleted' : 'payment.processing'));
+    } catch {
+      if (!controller.signal.aborted) setPaymentMessage(t('payment.confirmationFailed'));
+    } finally {
+      if (!controller.signal.aborted) setConfirmingPayment(false);
+      if (confirmationRef.current === controller) confirmationRef.current = null;
+    }
+  };
+  const confirmRecentRef = useRef(confirmRecentPayment);
+  confirmRecentRef.current = confirmRecentPayment;
+
+  const handlePayment = async () => {
+    if (paymentStarting.current) return;
+    paymentStarting.current = true;
+    resetError();
+    confirmationRef.current?.abort();
+    confirmationRef.current = null;
+    setConfirmingPayment(false);
+    setPaymentMessage(null);
+    // Never block payment on an email: Stripe asks for it on its own form.
+    const savedEmail = usePaymentStore.getState().email;
+    const useEmbedded = currency === 'USD';
+    // Open synchronously while the click still carries the browser's permission.
+    const popup = useEmbedded ? null : window.open('about:blank', 'stripeCheckout', 'popup=yes,width=500,height=700');
+    if (popup) popup.document.body.textContent = t('payment.loadingForm');
+    popupRef.current = popup;
+    if (anonId && kidId) void logEvent(anonId, kidId, 'checkout_attempted', {
+      currency, donatedUnits, hasEmail: !!savedEmail, mode,
+      photoCount: imageCountForCredits(pricing.totalCredits), amount: pricing.totalAmount,
+    });
+    try {
+      const result = await createCheckoutSession({ email: savedEmail || undefined, lang: i18n.language,
+        donatedUnits, embedded: useEmbedded, isMobile: isMobileDevice(), isAppleDevice: isApplePaySupported() });
+      if (!result.success || !result.sessionId) throw new Error('checkout_unavailable');
+      setCheckoutSessionId(result.sessionId);
+      if (useEmbedded && result.clientSecret) {
+        setClientSecret(result.clientSecret);
+        setShowEmbeddedCheckout(true);
+      } else if (!useEmbedded && result.url) {
+        if (!popup) window.location.assign(result.url);
+        else if (popup.closed) setPaymentMessage(t('payment.notCompleted'));
+        else {
+          popup.location.href = result.url;
+          if (intervalRef.current) clearInterval(intervalRef.current);
+          intervalRef.current = window.setInterval(() => {
+            if (popup.closed) {
+              if (intervalRef.current) clearInterval(intervalRef.current);
+              intervalRef.current = null;
+              popupRef.current = null;
+              void confirmRecentRef.current(result.sessionId);
+            }
+          }, 1000);
+        }
+      } else throw new Error('checkout_unavailable');
+    } catch {
+      popup?.close();
+      setPaymentMessage(t('payment.checkoutFailed'));
+      if (anonId && kidId) void logEvent(anonId, kidId, 'checkout_failed', { error: 'checkout_unavailable' });
+    } finally { paymentStarting.current = false; }
+  };
+
   const handleCheckoutCancel = () => {
     setShowEmbeddedCheckout(false);
     setClientSecret(null);
-    // Reset form state
-    setDonatedUnits(i18n.language === 'zh' ? 1 : 1);
-    setEmailState('');
-    setEmailError('');
     resetError();
   };
 
@@ -385,30 +334,6 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
     }
   };
 
-  /**
-   * Simple helper to send the email to the `/api/subscribe` endpoint so that it
-   * is inserted into the `subscribers` table. We ignore any errors (e.g.
-   * duplicates) because the user experience should not be affected if the email
-   * already exists.
-   */
-  const subscribeEmail = async (emailToSubscribe: string) => {
-    try {
-      await fetch('/api/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailToSubscribe }),
-      });
-    } catch (e) {
-      // Silently fail – subscribing is a best-effort side effect
-      if (import.meta.env.DEV) {
-        console.warn('Subscribe email failed (ignored):', e);
-      }
-    }
-  };
-
-  // Track if we've already attempted to subscribe during this dialog session
-  const [hasSubscribed, setHasSubscribed] = useState(false);
-
   const handleCheckCredits = async (emailOverride?: string) => {
     // Guard against accidental event objects from onClick; only accept string overrides
     const raw = typeof emailOverride === 'string' ? emailOverride : email;
@@ -416,19 +341,13 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
     if (!requireEmailVerification(effectiveEmail)) return;
     const trimmedEmail = effectiveEmail;
 
-    // Try to add the email to the subscribers table (one-time per dialog open)
-    if (!hasSubscribed) {
-      await subscribeEmail(trimmedEmail);
-      setHasSubscribed(true);
-    }
-
     setEmail(trimmedEmail);
     setCheckingCredits(true);
     setCheckMessage(null);
     try {
       // Pass the email directly to ensure it's used for the lookup
       const prevCredits = usePaymentStore.getState().credits ?? 0;
-      await fetchCredits(trimmedEmail, true); // 强制刷新积分
+      if (!await fetchCredits(trimmedEmail, true)) throw new Error('credits_unavailable');
       const c = usePaymentStore.getState().credits;
       if (c > 0) {
         if (typeof onCreditsGained === 'function' && c > prevCredits) {
@@ -457,8 +376,22 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
   useEffect(() => {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
+      confirmationRef.current?.abort();
+      confirmationRef.current = null;
     };
-  }, []);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const listener = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== popupRef.current) return;
+      if (event.data?.type === 'babysim-checkout-complete' && event.data.sessionId === usePaymentStore.getState().pendingCheckout?.sessionId) {
+        void confirmRecentRef.current(event.data.sessionId);
+      }
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [open]);
 
   return (
     <StyledDialog open={open} onClose={onClose} maxWidth={showEmbeddedCheckout ? "md" : "sm"}>
@@ -471,16 +404,17 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
       >
         <Close />
       </IconButton>
-      {showEmbeddedCheckout && clientSecret ? (
+      {showEmbeddedCheckout && clientSecret && checkoutSessionId ? (
         <EmbeddedCheckout
           clientSecret={clientSecret}
-          onSuccess={handleCheckoutSuccess}
+          sessionId={checkoutSessionId}
+          onSuccess={result => handleCheckoutSuccess(result)}
           onCancel={handleCheckoutCancel}
           childName={childName}
         />
       ) : (
         <>
-          <DialogTitle sx={{ textAlign: 'center', pb: 1 }}>
+          <DialogTitle sx={{ textAlign: 'center', pb: 1, px: 6 }}>
             <Favorite sx={{ color: '#8D6E63', mr: 1, verticalAlign: 'middle' }} />
             {t(
               mode === 'llm'
@@ -493,22 +427,93 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
           </DialogTitle>
           
           <DialogContent>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
-          {t(mode === 'llm' ? 'paywall.subtitle_llm' : 'paywall.subtitle')}
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, textAlign: 'center' }}>
+          {t(mode === 'image' ? 'paywall.photoSubtitle' : mode === 'llm' ? 'paywall.subtitle_llm' : 'paywall.subtitle')}
         </Typography>
 
-        {/* Email Input */}
+        <Box sx={{ mb: 1 }}>
+          <Typography variant="subtitle2" sx={{ mb: 2 }}>
+            {t('paywall.choosePack')}
+          </Typography>
+          
+          <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+            {[1, 3, 5].map(units => {
+              const pack = calculatePricing(units, currency);
+              return (
+                <Button key={units} variant={donatedUnits === units ? 'contained' : 'outlined'}
+                  onClick={() => setDonatedUnits(units)} aria-pressed={donatedUnits === units}
+                  sx={{ flex: 1, minWidth: 0, px: 1, py: 1.5, borderRadius: 2,
+                    flexDirection: 'column', textTransform: 'none', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
+                  <span>{formatPrice(pack.totalAmount)}</span>
+                  <span>{t(mode === 'llm' ? 'paywall.premiumResponseCount' : 'paywall.photoCount', { count: mode === 'llm' ? premiumCountForCredits(pack.totalCredits) : imageCountForCredits(pack.totalCredits) })}</span>
+                </Button>
+              );
+            })}
+          </Box>
+          <Box component="details" sx={{ mt: 1 }}>
+            <Box component="summary" sx={{ cursor: 'pointer', fontSize: '0.85rem', mb: 2 }}>
+              {t('paywall.otherPackSizes')}
+            </Box>
+          <DonationSlider
+            value={donatedUnits}
+            onChange={handleSliderChange}
+            min={1}
+            max={20}
+            step={1}
+            marks={[
+              { value: 1, label: '1x' },
+              { value: 5, label: '5x' },
+              { value: 10, label: '10x' },
+              { value: 15, label: '15x' },
+              { value: 20, label: '20x' },
+            ]}
+            valueLabelDisplay="auto"
+            sx={{ mb: 2 }}
+          />
+          </Box>
+        </Box>
+
+        <Typography variant="body2" sx={{ textAlign: 'center', mb: 1 }} aria-live="polite">
+          <strong>{formatPrice(pricing.totalAmount)}</strong>
+          {' · '}{t(mode === 'llm' ? 'paywall.premiumResponseCount' : 'paywall.photoCount', { count: mode === 'llm' ? premiumCountForCredits(pricing.totalCredits) : imageCountForCredits(pricing.totalCredits) })} · {t('paywall.creditAmount', { count: pricing.totalCredits })}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mb: 2 }}>
+          {t('paywall.packExplanation')}
+        </Typography>
+
+
+        {paymentMessage && <Alert severity="info" sx={{ mb: 2 }}>{paymentMessage}</Alert>}
+        {pendingCheckout && <Button disabled={confirmingPayment} onClick={() => void confirmRecentPayment()} sx={{ mb: 2 }}>
+          {confirmingPayment ? <CircularProgress size={18} /> : t('payment.recentPayment')}
+        </Button>}
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+
+        {/* Returning buyers only. Kept closed so paying is the single obvious action. */}
+        <Box sx={{ textAlign: 'center', mt: 1 }}>
+          <Button size="small" variant="text" aria-expanded={showRestore} onClick={() => setShowRestore(value => !value)}
+            sx={{ textTransform: 'none', color: 'text.secondary', fontSize: '0.8rem' }}>
+            {t('paywall.restoreToggle')}
+          </Button>
+        </Box>
+        {showRestore && <Box sx={{ mt: 1 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+          {t('paywall.postPaymentReminder')}
+        </Typography>
         <TextField
           fullWidth
-          required
           label={t('paywall.email')}
-          placeholder={t('paywall.emailReceiptCopy')}
+          placeholder="you@example.com"
+          autoComplete="email"
           type="email"
           value={email}
           onChange={(e) => setEmailState(e.target.value)}
-          onBlur={(e) => validateEmail(e.target.value)}
+          onBlur={(e) => { if (e.target.value) validateEmail(e.target.value); else setEmailError(''); }}
           error={!!emailError}
-          helperText={emailError}
+          helperText={emailError || t('paywall.restoreHint')}
           InputProps={{
             endAdornment: (verificationEnabled && emailVerified) ? (
               <Shield sx={{ color: 'green', fontSize: 20 }} titleAccess={t('emailVerification.verified')} />
@@ -547,29 +552,10 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
           </Alert>
         )}
 
-        {/* Agreement line */}
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ mb: 2, display: 'block' }}
-        >
-          {t('paywall.emailAgreement')}
-        </Typography>
-
-        {/* Secondary path for returning donors — deliberately quiet so it does not
-            compete with the single email + pay action below. */}
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-          <Button
-            size="small"
-            variant="text"
-            onClick={() => handleCheckCredits()}
-            disabled={checkingCredits || !!emailError || !email}
-            sx={{ textTransform: 'none', color: 'text.secondary', fontSize: '0.8rem' }}
-          >
-            {t('paywall.checkCredits')}
-          </Button>
-        </Box>
-
+        <Button fullWidth size="small" variant="outlined" onClick={() => handleCheckCredits()}
+          disabled={checkingCredits || !!emailError || !email} sx={{ textTransform: 'none', mb: 2 }}>
+          {t('paywall.checkCredits')}
+        </Button>
         {checkingCredits && (
           <Alert severity="info" sx={{ mb:2 }} icon={<CircularProgress size={20} />}>
             <Typography variant="body2">
@@ -583,62 +569,7 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
             {checkMessage}
           </Alert>
         )}
-
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="subtitle2" sx={{ mb: 2 }}>
-            {t('paywall.donationAmount')}
-          </Typography>
-          
-          <DonationSlider
-            value={donatedUnits}
-            onChange={handleSliderChange}
-            min={1}
-            max={20}
-            step={1}
-            marks={[
-              { value: 1, label: '1x' },
-              { value: 5, label: '5x' },
-              { value: 10, label: '10x' },
-              { value: 15, label: '15x' },
-              { value: 20, label: '20x' },
-            ]}
-            valueLabelDisplay="auto"
-            sx={{ mb: 2 }}
-          />
-        </Box>
-
-        {/* Donation UI */}
-
-        <PriceDisplay>
-          <Typography variant="h6" color="primary" sx={{ fontWeight: 600 }}>
-            {formatPrice(pricing.totalAmount)}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t('paywall.getCredits', { count: pricing.totalCredits })}｜ {t('paywall.imageCreditUnitHint')}
-          </Typography>
-        </PriceDisplay>
-
-        <Divider sx={{ my: 2 }} />
-
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center' }}>
-            {t('paywall.paymentSecure')}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 1 }}>
-            {i18n.language === 'zh'
-              ? '高级 Gemini 3.0 Pro 成本更高，部分地区访问可能受限；同一套积分也可用于游戏结尾的图片生成。'
-              : 'Premium Gemini 3.0 Pro costs more and may have regional access limits; the same credits can be used for the end-of-game image generation.'}
-          </Typography>
-
-        {/* Reminder for post-payment refresh issues */}
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 1 }}>
-          {t('paywall.postPaymentReminder')}
-        </Typography>
+        </Box>}
 
         {/* Premium model access reminder (LLM only) */}
         {mode === 'llm' && (
@@ -670,16 +601,16 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
         )}
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, pb: 3 }}>
-        <Button onClick={onClose} disabled={isLoading}>
-          {t('paywall.cancel')}
-        </Button>
+      <DialogActions sx={{ px: 3, pb: 2, pt: 1.5, flexDirection: 'column', gap: 1 }}>
         <Button
+          fullWidth
+          size="large"
           variant="contained"
           onClick={handlePayment}
-          disabled={isLoading || !!emailError || !email}
+          disabled={isLoading}
           startIcon={isLoading ? <CircularProgress size={20} /> : <CreditCard />}
           sx={{
+            fontSize: '1rem', py: 1.25, textTransform: 'none',
             background: 'linear-gradient(45deg, #8D6E63 30%, #5D4037 90%)',
             '&:hover': {
               background: 'linear-gradient(45deg, #5D4037 30%, #3E2723 90%)',
@@ -688,9 +619,12 @@ export const PaywallUI: React.FC<PaywallUIProps> = ({ open, onClose, childName, 
         >
           {isLoading 
             ? t('paywall.processing')
-            : t('paywall.continueAndPay')
+            : t('paywall.buyPack', { price: formatPrice(pricing.totalAmount) })
           }
         </Button>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', lineHeight: 1.4 }}>
+          {t('paywall.paymentSecure')} {t('paywall.emailAgreement')}
+        </Typography>
           </DialogActions>
         </>
       )}

@@ -18,14 +18,10 @@ const CaptureCard = styled(Box)(({ theme }) => ({
 
 const DISMISSED_KEY = 'endingEmailCaptureDismissed';
 
-interface EndingEmailCaptureProps {
-  childName: string;
-}
-
 const emailLooksValid = (raw: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
 
-export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childName }) => {
-  const { t, i18n } = useTranslation();
+export const EndingEmailCapture: React.FC = () => {
+  const { t } = useTranslation();
   const {
     email: storeEmail,
     setEmail: setStoreEmail,
@@ -50,7 +46,7 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
     e?.preventDefault();
     const trimmed = emailInput.trim();
     if (!emailLooksValid(trimmed)) {
-      setError(t('info.subscribeEmailRequired', { defaultValue: 'Please enter a valid email.' }));
+      setError(t('emailCapture.invalid'));
       return;
     }
     setSubmitting(true);
@@ -67,7 +63,7 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
       track('Ending Email Captured');
       if (anonId && kidId) logEvent(anonId, kidId, 'email_submitted', { source: 'ending_capture' });
     } catch {
-      setError(t('messages.retry', { defaultValue: 'Something went wrong. Please try again.' }));
+      setError(t('emailCapture.failed'));
     } finally {
       setSubmitting(false);
     }
@@ -84,14 +80,10 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
       <CaptureCard className="hide-in-export">
         <MailOutline sx={{ fontSize: 32, color: '#8D6E63', mb: 1 }} />
         <Typography variant="subtitle1" sx={{ color: '#5D4037', fontWeight: 700, mb: 0.5 }}>
-          {i18n.language === 'zh'
-            ? `想收藏 ${childName || '你的孩子'} 的完整故事吗？`
-            : `Save ${childName ? `${childName}'s` : 'your'} full story`}
+          {t('emailCapture.title')}
         </Typography>
         <Typography variant="body2" sx={{ color: '#6b5642', mb: 2 }}>
-          {i18n.language === 'zh'
-            ? '留下邮箱，我们把完整故事寄给你，之后有新玩法也会第一时间告诉你。'
-            : "We'll email you the full story and let you know when we add new scenarios."}
+          {t('emailCapture.body')}
         </Typography>
         <Box
           component="form"
@@ -108,7 +100,7 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
             helperText={error || ' '}
             sx={{ minWidth: { xs: '100%', sm: 260 } }}
             disabled={submitting}
-            inputProps={{ 'aria-label': 'Email address' }}
+            inputProps={{ 'aria-label': t('emailCapture.label') }}
           />
           <Button
             type="submit"
@@ -124,7 +116,7 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
               '&:hover': { background: 'linear-gradient(135deg, #FF8A5B 0%, #FF6B35 100%)' },
             }}
           >
-            {i18n.language === 'zh' ? '寄给我' : 'Email it to me'}
+            {t('emailCapture.submit')}
           </Button>
         </Box>
         <Button
@@ -132,7 +124,7 @@ export const EndingEmailCapture: React.FC<EndingEmailCaptureProps> = ({ childNam
           onClick={handleDismiss}
           sx={{ mt: 0.5, textTransform: 'none', color: '#8a6f52' }}
         >
-          {i18n.language === 'zh' ? '不用了' : 'No thanks'}
+          {t('emailCapture.dismiss')}
         </Button>
       </CaptureCard>
     </Fade>

@@ -1,3 +1,5 @@
+import { extractEndingSections } from '../utils/endingSections';
+import { PendingPortraits } from './pendingPortraits';
 import { API_CONFIG } from '../config/api';
 import type { GameState } from '../types/game';
 import logger from '../utils/logger';
@@ -5,8 +7,10 @@ import { performanceMonitor } from '../utils/performanceMonitor';
 import type { SupportedLanguage } from '../utils/languageDetection';
 import { makePromptGetter, getCurrentLanguage as getLangUtil } from './promptUtils';
 import useGameStore from '../stores/useGameStore';
-import { processAndStoreImage } from './imageStorageService';
+import { processAndStoreImage, saveImageUrl } from './imageStorageService';
 import i18n from '../i18n';
+import { usePaymentStore } from '../stores/usePaymentStore';
+import { getOrCreateAnonymousId } from './paymentService';
 
 // Import prompt files
 import zhPrompts from '../i18n/prompts/zh.json';
@@ -20,7 +24,7 @@ const getMaxCustomArtStyleLength = (language: SupportedLanguage): number => {
 };
 
 type PromptResources = {
-  [key in SupportedLanguage]: any;
+  [key in SupportedLanguage]: unknown;
 };
 
 const promptResources: PromptResources = {
@@ -42,10 +46,13 @@ export interface ImageGenerationOptions {
 }
 
 export interface ImageGenerationResult {
+  imageKind?: 'sample' | 'generated';
   success: boolean;
   imageUrl?: string;
   imageBase64?: string;
   error?: string;
+  errorCode?: string;
+  remainingCredits?: number;
 }
 
 /**
@@ -56,7 +63,7 @@ const getCurrentLanguage = (): SupportedLanguage => getLangUtil();
 /**
  * Get a prompt by key path with fallback to English then Chinese
  */
-const getPrompt = makePromptGetter(promptResources as any);
+const getPrompt = makePromptGetter(promptResources);
 
 /**
  * Helper function to get nested property by dot notation path
@@ -90,39 +97,6 @@ const validateAndSanitizeCustomArtStyle = (customArtStyle?: string): string | un
   return sanitized;
 };
 
-/**
- * Make a simple API request to summarize text
- */
-const makeSimpleAPIRequest = async (messages: Array<{role: 'system' | 'user' | 'assistant', content: string}>): Promise<string> => {
-  try {
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messages,
-        provider: 'volcengine',
-        streaming: false
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`API request failed: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    return data.choices[0].message.content.trim();
-  } catch (error) {
-    logger.error('❌ Error in API request:', error);
-    throw error;
-  }
-};
-
-/**
- * Summarize outcome text using AI model for image generation
- * Returns 50 characters for Chinese/Japanese, 100 characters for other languages
- */
 const truncateOutcomeLocally = (outcome: string, targetLength: number): string => {
   const cleaned = outcome.replace(/\s+/g, ' ').trim();
   if (cleaned.length <= targetLength) {
@@ -139,63 +113,13 @@ const truncateOutcomeLocally = (outcome: string, targetLength: number): string =
   return truncated + '...';
 };
 
-const summarizeOutcome = async (outcome: string, offline = false): Promise<string> => {
-  if (!outcome || outcome.trim().length === 0) {
-    return '快乐成长的场景';
-  }
-
-  const currentLanguage = getCurrentLanguage();
-  const targetLength = (currentLanguage === 'zh' || currentLanguage === 'ja') ? 50 : 100;
-
-  // Offline mode is used before the paywall — it must not touch the network,
-  // because an unpaid player must never cost us an API call.
-  if (offline) {
-    return truncateOutcomeLocally(outcome, targetLength);
-  }
-
-  try {
-    const messages = [
-      {
-        role: 'system' as const,
-        content: `你是一个专业的文本总结助手。请将用户提供的文本总结为适合图像生成的简洁描述。
-
-要求：
-- 如果是中文或日文，总结为${targetLength}字左右
-- 如果是其他语言，总结为${targetLength}个字符左右
-- 保持核心情景和情感
-- 适合作为图像生成的提示词
-- 不要添加引号或其他格式符号
-- 直接返回总结内容`
-      },
-      {
-        role: 'user' as const,
-        content: `请总结以下文本：\n\n${outcome}`
-      }
-    ];
-    
-    const summary = await makeSimpleAPIRequest(messages);
-    
-    // Fallback to ensure length constraints
-    if (summary.length > targetLength * 1.5) {
-      return summary.substring(0, targetLength) + '...';
-    }
-    
-    return summary;
-  } catch (error) {
-    logger.error('❌ Error summarizing outcome with AI:', error);
-
-    return truncateOutcomeLocally(outcome, targetLength);
-  }
-};
-
 /**
  * Generate image prompt based on game state and ending summary
  */
 const generateImagePrompt = async (
   gameState: GameState,
   endingSummary: string,
-  options: ImageGenerationOptions = {},
-  offline = false
+  options: ImageGenerationOptions = {}
 ): Promise<string> => {
   const { customArtStyle } = options;
   
@@ -213,15 +137,16 @@ const generateImagePrompt = async (
       : getPrompt('image.genderLabels.parentNonBinary');
   
   // Analyze ending summary to extract relationship dynamic and child's status at 18
-  const relationshipDynamic = analyzeRelationshipFromSummary(endingSummary);
-  const childStatusAt18 = extractChildStatusFromSummary(endingSummary);
+  const sections = extractEndingSections(endingSummary, getPrompt('ending.formatPrefix'));
+  const relationshipDynamic = truncateOutcomeLocally(sections.parentEvaluation, lang === 'zh' || lang === 'ja' ? 150 : 250) || '';
+  const childStatusAt18 = sections.childStatus;
   
   // Debug log the extracted sections
   logger.debug("🔍 Extracted relationship dynamic:", relationshipDynamic.substring(0, 100) + (relationshipDynamic.length > 100 ? "..." : ""));
   logger.debug("🔍 Extracted child status at 18:", childStatusAt18.substring(0, 100) + (childStatusAt18.length > 100 ? "..." : ""));
   
   // Extract first three sentences from AI generated text if provided
-  let aiTextContext = '';
+
   
   
   // Get template from i18n (only future_vision template now)
@@ -238,38 +163,15 @@ const generateImagePrompt = async (
   
   // Find the outcome for the current age from history
   const currentAge = gameState.child.age;
-  const currentAgeHistory = gameState.history.find(h => h.age === (currentAge -1 ));
-  const rawChildCurAgeDescription = currentAgeHistory?.outcome || '';
+  const currentAgeHistory = gameState.history.find(h => h.age === currentAge) || gameState.history.find(h => h.age === currentAge - 1);
+  const rawChildCurAgeDescription = currentAge >= 18 && childStatusAt18 ? childStatusAt18 : currentAgeHistory?.outcome || endingSummary;
   
   // Truncate extremely long descriptions to keep the prompt concise
   // English: 160 chars (more verbose), Chinese: 120 chars (more information-dense)
-  const maxLength = lang === 'zh' ? 120 : 160;
+  const maxLength = currentAge >= 18 ? (lang === 'zh' || lang === 'ja' ? 220 : 350) : (lang === 'zh' || lang === 'ja' ? 120 : 180);
   
-  const truncatedCurAgeDescription = rawChildCurAgeDescription.length > maxLength
-    ? rawChildCurAgeDescription.substring(0, maxLength) + '...'
-    : rawChildCurAgeDescription;
-  
-  // Use child status at 18 if available, otherwise fall back to gameState.childDescription
-  const childCurAgeStatusForImage = await summarizeOutcome(truncatedCurAgeDescription, offline);
-  console.log("childCurAgeStatusForImage", childCurAgeStatusForImage)
+  const childCurAgeStatusForImage = truncateOutcomeLocally(rawChildCurAgeDescription, maxLength);
 
-  // Add randomization elements to increase image diversity
-  const randomElements = [
-    'warm lighting', 'soft natural light', 'golden hour lighting', 'studio lighting',
-    'close-up perspective', 'medium shot', 'environmental portrait', 'candid moment',
-    'serene atmosphere', 'joyful mood', 'contemplative scene', 'peaceful setting',
-    'detailed background', 'blurred background', 'indoor setting', 'outdoor scene'
-  ];
-  
-  // Select 2-3 random elements to add variety
-  const selectedElements = [];
-  const numElements = Math.floor(Math.random() * 2) + 2; // 2-3 elements
-  const shuffled = [...randomElements].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < numElements && i < shuffled.length; i++) {
-    selectedElements.push(shuffled[i]);
-  }
-  
-  const randomModifiers = selectedElements.join(', ');
   const childHairColor = i18n.t(`game.${gameState.child.haircolor}`);
   const childRace = i18n.t(`game.${gameState.child.race}`);
   console.log("childRacechildRace", childRace)
@@ -282,105 +184,10 @@ const generateImagePrompt = async (
       .replace('{aiOutcome}', childCurAgeStatusForImage)
       .replace('{childHairColor}', childHairColor)
       .replace('{childRace}', childRace)
-      .replace('{childEnv}', aiTextContext) // Keep for backward compatibility with existing templates
+      .replace('{childEnv}', '') // Keep for backward compatibility with existing templates
       .replace('{childStatusforImage}', childCurAgeStatusForImage) // Keep for future_vision template compatibility
-    + ` ${randomModifiers}`
+    + ` Depict the child at age ${gameState.child.age} and the parent at age ${gameState.player.age}, with age-appropriate faces and clothing. Keep this to a single present-day scene, not a collage of different ages. No readable text, lettering, or captions. Character: ${gameState.child.name}. ${gameState.child.age <= 3 ? `Early-life traits: ${gameState.childDescription.slice(0, 350)}.` : ''} ${relationshipDynamic ? `Parent-child relationship: ${relationshipDynamic}.` : ''} Art style: ${resolvedArtStyle}.`
   );
-};
-
-/**
- * Extract parent evaluation content from ending summary for more specific image generation
- * Falls back to generic descriptions if extraction fails
- */
-const analyzeRelationshipFromSummary = (summary: string): string => {
-  const lang = getCurrentLanguage();
-  
-  let parentEvaluationSection = '';
-  
-  if (lang === 'zh') {
-    // Look for the Chinese "对你养育方式的评价：" section
-    const parentEvalMatch = summary.match(/\*\*对你养育方式的评价：?\*\*\s*([\s\S]*?)(?=\*\*|$)/);
-    if (parentEvalMatch) {
-      parentEvaluationSection = parentEvalMatch[1].trim();
-    }
-  } else {
-    // Look for the English "Parent Evaluation:" section
-    const parentEvalMatch = summary.match(/\*\*Parent Evaluation:?\*\*\s*([\s\S]*?)(?=\*\*|$)/);
-    if (parentEvalMatch) {
-      parentEvaluationSection = parentEvalMatch[1].trim();
-    }
-  }
-  
-  // If we found the actual parent evaluation section, extract key relationship insights
-  if (parentEvaluationSection) {
-    // Truncate if too long to keep the image prompt manageable
-    // English: 200 chars, Chinese: 150 chars
-    const maxLength = lang === 'zh' ? 150 : 200;
-    if (parentEvaluationSection.length > maxLength) {
-      parentEvaluationSection = parentEvaluationSection.slice(0, maxLength) + '...';
-    }
-    return parentEvaluationSection;
-  }
-  
-  // Fallback to generic descriptions only if we couldn't extract the actual content
-  logger.warn('Could not extract parent evaluation section from ending summary, using generic fallback');
-  
-  if (lang === 'zh') {
-    if (summary.includes('亲密') || summary.includes('和谐')) {
-      return getPrompt('image.relationshipDynamics.close');
-    }
-    if (summary.includes('理解') || summary.includes('支持')) {
-      return getPrompt('image.relationshipDynamics.understanding');
-    }
-  } else {
-    if (summary.includes('close') || summary.includes('strong bond')) {
-      return getPrompt('image.relationshipDynamics.close');
-    }
-    if (summary.includes('understanding') || summary.includes('supportive')) {
-      return getPrompt('image.relationshipDynamics.understanding');
-    }
-  }
-  
-  return getPrompt('image.relationshipDynamics.default');
-};
-
-/**
- * Extract child's status at 18 from ending summary for more specific image generation
- * Falls back to gameState.childDescription if extraction fails
- */
-const extractChildStatusFromSummary = (summary: string): string => {
-  const lang = getCurrentLanguage();
-  
-  let childStatusSection = '';
-  
-  if (lang === 'zh') {
-    // Look for the Chinese "孩子18岁时的状况：" section
-    const childStatusMatch = summary.match(/\*\*孩子18岁时的状况：?\*\*\s*([\s\S]*?)(?=\*\*|$)/);
-    if (childStatusMatch) {
-      childStatusSection = childStatusMatch[1].trim();
-    }
-  } else {
-    // Look for the English "Child's Status at 18:" section
-    const childStatusMatch = summary.match(/\*\*Child'?s Status at 18:?\*\*\s*([\s\S]*?)(?=\*\*|$)/);
-    if (childStatusMatch) {
-      childStatusSection = childStatusMatch[1].trim();
-    }
-  }
-  
-  // If we found the actual child status section, use it (truncated if too long)
-  if (childStatusSection) {
-    // Truncate if too long to keep the image prompt manageable
-    // English: 300 chars, Chinese: 200 chars (Chinese is more information-dense)
-    const maxLength = lang === 'zh' ? 200 : 300;
-    if (childStatusSection.length > maxLength) {
-      childStatusSection = childStatusSection.slice(0, maxLength) + '...';
-    }
-    return childStatusSection;
-  }
-  
-  // Fallback: return empty string, will be handled by the calling function
-  logger.warn('Could not extract child status at 18 section from ending summary');
-  return '';
 };
 
 /**
@@ -388,25 +195,14 @@ const extractChildStatusFromSummary = (summary: string): string => {
  */
 const makeImageGenerationRequest = async (
   prompt: string,
-  options: ImageGenerationOptions = {}
+  options: ImageGenerationOptions = {},
+  requestId: string = crypto.randomUUID(),
+  wallet = { anonId: getOrCreateAnonymousId(), email: usePaymentStore.getState().email || undefined }
 ): Promise<ImageGenerationResult> => {
   const { size = '768x768', quality = 'standard' } = options;
   
   // Debug log when sending request to API
   logger.debug("🚀 Sending image generation request to API with prompt:", prompt.substring(0, 100) + "...");
-  
-  // Check if we should use direct API mode (for development)
-  const useDirectAPI = API_CONFIG.DIRECT_API_MODE;
-  
-  if (useDirectAPI) {
-    // Direct API call to Doubao (for development)
-    const doubaoApiKey = import.meta.env.VITE_VOLCENGINE_LLM_API_KEY || import.meta.env.VITE_VOLCENGINE_VISUAL_API_KEY;
-    if (!doubaoApiKey) {
-      throw new Error('Doubao API key not found for direct mode');
-    }
-    
-    return makeDirectImageRequest(prompt, options);
-  }
   
   // Use serverless function
   try {
@@ -414,7 +210,10 @@ const makeImageGenerationRequest = async (
       prompt,
       size,
       quality,
-      provider: 'doubao'
+      provider: 'doubao',
+      anonId: wallet.anonId,
+      email: wallet.email,
+      requestId
     };
     
     // Debug log the full request payload
@@ -425,25 +224,31 @@ const makeImageGenerationRequest = async (
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody), signal: AbortSignal.timeout(110_000),
     });
 
     if (!response.ok) {
       const errorText = await response.text();
       logger.error(`❌ Image Generation Serverless API Error:`, response.status, errorText);
-      return {
-        success: false,
-        error: `Failed to generate image: ${response.statusText || errorText}`
-      };
+      let errorCode = 'image_generation_failed';
+      try { errorCode = JSON.parse(errorText).error || errorCode; } catch { /* Keep the generic message. */ }
+      if (errorCode === 'no_credits') await usePaymentStore.getState().fetchCredits(undefined, true);
+      return { success: false, errorCode,
+        error: i18n.t(errorCode === 'no_credits' ? 'paywall.notEnoughCredits' : 'messages.imageGenerationFailed') };
+
     }
 
     const data = await response.json();
+    if (!data.success || (typeof data.imageUrl !== 'string' && typeof data.imageBase64 !== 'string')) throw new Error('invalid_image_response');
+    if (typeof data.remainingCredits === 'number' && getOrCreateAnonymousId() === wallet.anonId && (usePaymentStore.getState().email || undefined) === wallet.email) {
+      usePaymentStore.getState().setCreditsFromServer(data.remainingCredits, wallet);
+    }
     console.log('🌐 imageData API Response data:', data);
     console.log('🔗 imageData API returned imageUrl?', !!data.imageUrl);
     console.log('📸 imageData API returned imageBase64?', !!data.imageBase64);
     
-    const result = {
-      success: true,
+    const result: ImageGenerationResult = {
+      success: true, imageKind: 'generated', remainingCredits: data.remainingCredits,
       imageUrl: data.imageUrl,
       imageBase64: data.imageBase64
     };
@@ -454,48 +259,34 @@ const makeImageGenerationRequest = async (
     logger.error(`❌ Exception in image generation API call:`, error);
     return {
       success: false,
+      errorCode: 'network_error',
       error: error instanceof Error ? error.message : 'Unknown error occurred'
     };
   }
 };
 
 /**
- * Direct API call to Volcano Engine for image generation (development only)
- */
-const makeDirectImageRequest = async (
-  prompt: string,
-  options: ImageGenerationOptions = {}
-): Promise<ImageGenerationResult> => {
-  const apiKey = import.meta.env.VITE_VOLCENGINE_VISUAL_API_KEY;
-  
-  if (!apiKey) {
-    throw new Error('Volcano Engine API key not configured for development mode');
-  }
-
-  // In development, we'll use the serverless function anyway
-  // since the SDK is only available in the API directory
-  return makeImageGenerationRequest(prompt, options);
-};
-
-/**
  * Compose the portrait brief from the player's 18-year history using local data
  * ONLY — no network calls, so a player who never pays never costs us anything.
- * The ending UI runs this while it works out whether to open the paywall, which
- * makes the "composing the portrait" step the player sees real work rather than
- * a stalled spinner. The paid path recomposes the brief with the LLM summariser
- * for better quality, so this result is deliberately not reused.
+ * The ending UI can prepare the brief without spending provider tokens.
  */
 export const prepareEndingImagePrompt = async (
   gameState: GameState,
   endingSummary: string,
   options: ImageGenerationOptions = {}
 ): Promise<string> => {
-  return generateImagePrompt(gameState, endingSummary, options, /* offline */ true);
+  return generateImagePrompt(gameState, endingSummary, options);
 };
 
 /**
  * Main function to generate ending card image
  */
+// Keep the same payload and ID after an uncertain network outcome, so Retry
+// recovers a paid result instead of creating and charging for another image.
+let pendingImageRequests: PendingPortraits;
+try { pendingImageRequests = new PendingPortraits(localStorage); }
+catch { pendingImageRequests = new PendingPortraits(); }
+
 export const generateEndingImage = async (
   gameState: GameState,
   endingSummary: string,
@@ -514,7 +305,20 @@ export const generateEndingImage = async (
         };
       }
 
-      const prompt = await generateImagePrompt(gameState, endingSummary, options);
+      const wallet = { anonId: getOrCreateAnonymousId(), email: usePaymentStore.getState().email || undefined };
+      const kidId = usePaymentStore.getState().kidId;
+      const identity = JSON.stringify({ wallet, kidId, language: getCurrentLanguage(),
+        child: { name: gameState.child.name, gender: gameState.child.gender, age: gameState.child.age, haircolor: gameState.child.haircolor, race: gameState.child.race },
+        parent: { gender: gameState.player.gender, age: gameState.player.age },
+        playerDescription: gameState.playerDescription, childDescription: gameState.childDescription, endingSummary,
+        options: { size: options.size || '768x768', quality: options.quality || 'standard', artStyle: options.customArtStyle?.trim() || '' } });
+      const logicalKey = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      let pending = pendingImageRequests.get(logicalKey);
+      if (!pending) {
+        pending = { prompt: await generateImagePrompt(gameState, endingSummary, options), requestId: crypto.randomUUID(), createdAt: Date.now() };
+        pendingImageRequests.set(logicalKey, pending);
+      }
+      const { prompt, requestId } = pending;
 
       // Debug log the full prompt for debugging purposes
       logger.debugImagePrompt(prompt, options);
@@ -523,9 +327,14 @@ export const generateEndingImage = async (
       logger.info("📝 Generated image prompt:", prompt.substring(0, 200) + "...");
       
       // Make the API request
-      const result = await makeImageGenerationRequest(prompt, options);
+      const result = await makeImageGenerationRequest(prompt, options, requestId, wallet);
+      if (result.success || !['network_error', 'credits_unavailable', 'generation_in_progress'].includes(result.errorCode || '')) {
+        pendingImageRequests.delete(logicalKey);
+      }
       
-      if (result.success) {
+      if (result.success && result.imageUrl) saveImageUrl(kidId || gameState.child.name, { age: gameState.child.age, imageUrl: result.imageUrl, uploadedAt: new Date().toISOString() });
+      const stillSameGame = usePaymentStore.getState().kidId === kidId && useGameStore.getState().child?.name === gameState.child.name;
+      if (result.success && stillSameGame) {
         logger.info("✅ Image generation successful");
         
         // Store the generated image using new image storage service
@@ -533,11 +342,11 @@ export const generateEndingImage = async (
           console.log('💾 imageGenerationService processing and storing image for age:', gameState.child.age);
           
           // 使用新的图片存储服务：上传到Supabase并存储URL
-          const kidId = gameState.child.name || 'unknown';
+          const storageKidId = kidId || gameState.child.name || 'unknown';
           const storageResult = await processAndStoreImage(
             result.imageBase64,
             gameState.child.age,
-            kidId
+            storageKidId
           );
           
           if (storageResult.success && storageResult.imageUrl) {
@@ -556,8 +365,8 @@ export const generateEndingImage = async (
               imageBase64: result.imageBase64
             });
           }
-        } else {
-          console.warn('⚠️ imageGenerationService: No imageBase64 data, skipping storage');
+        } else if (result.imageUrl) {
+          useGameStore.getState().addGeneratedImage(gameState.child.age, { imageUrl: result.imageUrl });
         }
       } else {
         logger.error("❌ Image generation failed:", result.error);
